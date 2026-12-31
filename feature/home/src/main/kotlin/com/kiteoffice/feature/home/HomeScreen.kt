@@ -534,13 +534,21 @@ fun HomeScreen(
             hasAccess = library.hasAccess,
             scanning = library.scanning,
             fileCount = library.files.size,
+            cached = viewModel.foundDuplicates,
             onAllowAccess = allowAccess,
             find = viewModel::findDuplicates,
             binItems = viewModel::binItems,
             moveToBin = viewModel::moveDuplicatesToBin,
             restore = viewModel::restoreFromBin,
             emptyBin = viewModel::emptyBin,
-            onDismiss = { showDuplicates = false },
+            onView = { chosen ->
+                library.files.firstOrNull { it.path == chosen.absolutePath }?.let { file ->
+                    // Anything Kite cannot take in goes to another app.
+                    if (file.canOpen && file.sizeBytes <= com.kiteoffice.core.document.Limits.MAX_DOCUMENT_BYTES) viewModel.openPhoneFile(file, onOpenDocument)
+                    else sendPhoneFile(file, false)
+                }
+            },
+            onDismiss = { showDuplicates = false; viewModel.forgetDuplicates() },
         )
     }
 

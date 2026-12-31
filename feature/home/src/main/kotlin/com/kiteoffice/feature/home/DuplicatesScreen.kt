@@ -1,5 +1,6 @@
 package com.kiteoffice.feature.home
 
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,19 +44,25 @@ internal fun DuplicatesScreen(
     hasAccess: Boolean,
     scanning: Boolean,
     fileCount: Int,
+    cached: List<DuplicateGroup>?,
     onAllowAccess: () -> Unit,
     find: suspend ((Int, Int) -> Unit) -> List<DuplicateGroup>,
     binItems: suspend () -> List<Binned>,
     moveToBin: suspend (List<DuplicateGroup>, Set<String>) -> String,
     restore: suspend (List<Binned>) -> String,
     emptyBin: suspend (List<Binned>) -> String,
+    onView: (File) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var groups by remember { mutableStateOf<List<DuplicateGroup>?>(null) }
+    var groups by remember { mutableStateOf(cached) }
     var progress by remember { mutableStateOf("Looking for copies…") }
-    var chosen by remember { mutableStateOf(setOf<String>()) }
+    // Saved, so that opening a file to check it does not lose the ticks.
+    var ticks by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    val chosen = ticks.toSet()
+    fun choose(paths: Set<String>) { ticks = ArrayList(paths) }
     var bin by remember { mutableStateOf(emptyList<Binned>()) }
+    val list = rememberLazyListState()
     var message by remember { mutableStateOf<String?>(null) }
     var working by remember { mutableStateOf(false) }
     var confirmEmpty by remember { mutableStateOf(false) }
@@ -62,13 +70,14 @@ internal fun DuplicatesScreen(
 
     LaunchedEffect(hasAccess, scanning, fileCount, round) {
         if (!hasAccess || scanning) return@LaunchedEffect
-        groups = null
-        chosen = emptySet()
-        groups = find { done, total -> progress = "Comparing $done of $total" }
+        val result = find { done, total -> progress = "Comparing $done of $total" }
+        choose(chosen.intersect(result.flatMapTo(HashSet()) { g -> g.files.map { it.absolutePath } }))
+        groups = result
         bin = binItems()
     }
     val run: (suspend () -> String) -> Unit = { work ->
         working = true
+        groups = null
         scope.launch {
             message = work()
             working = false
@@ -85,7 +94,7 @@ internal fun DuplicatesScreen(
                     Text("Free up space", style = MaterialTheme.typography.titleLarge)
                 }
                 val found = groups
-                LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list) {
                     message?.let { item { Note(it) } }
                     when {
                         !hasAccess -> item {
@@ -103,8 +112,16 @@ internal fun DuplicatesScreen(
                         found.isEmpty() -> item { Note("No identical documents found.") }
                         else -> {
                             item {
-                                Note("${found.size} sets of identical files. ${TextFormats.bytes(found.sumOf { it.spareBytes })} could be freed. Tick the copies you don't need; one of each set always stays.")
-                                TextButton({ chosen = found.flatMap { g -> g.files.drop(1).map { it.absolutePath } }.toSet() }, Modifier.padding(horizontal = 8.dp)) { Text("Tick all extra copies") }
+                                Note("${found.size} sets of identical files. ${TextFormats.bytes(found.sumOf { it.spareBytes })} could be freed. Tap a file to open it. Tick the ones you don't need; one of each set always stays.")
+                                val extras = found.flatMap { g -> g.files.drop(1).map { it.absolutePath } }.toSet()
+                                val all = chosen.size >= extras.size && chosen.isNotEmpty()
+                                Row(
+                                    Modifier.fillMaxWidth().clickable { choose(if (all) emptySet() else extras) }.padding(start = 20.dp, end = 30.dp, top = 4.dp, bottom = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(if (all) "Clear selection" else "Select all extra copies (${extras.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                                    Checkbox(checked = all, onCheckedChange = { choose(if (all) emptySet() else extras) })
+                                }
                             }
                             found.forEach { group ->
                                 item(key = group.sha256) {
@@ -115,8 +132,8 @@ internal fun DuplicatesScreen(
                                                 val path = file.absolutePath
                                                 val ticked = path in chosen
                                                 val allowed = ticked || group.files.count { it.absolutePath !in chosen } > 1
-                                                FileLine(file, if (index == 0 && !ticked) "Suggested to keep" else null, ticked, allowed) {
-                                                    chosen = if (ticked) chosen - path else chosen + path
+                                                FileLine(file, if (index == 0 && !ticked) "Suggested to keep" else null, ticked, allowed, { onView(file) }) {
+                                                    choose(if (ticked) chosen - path else chosen + path)
                                                 }
                                             }
                                         }
@@ -159,9 +176,9 @@ internal fun DuplicatesScreen(
 private fun Note(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
 
 @Composable
-private fun FileLine(file: File, tag: String?, ticked: Boolean, allowed: Boolean, onToggle: () -> Unit) {
+private fun FileLine(file: File, tag: String?, ticked: Boolean, allowed: Boolean, onView: () -> Unit, onToggle: () -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().clickable(enabled = allowed, onClick = onToggle).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onView).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(file.name, style = MaterialTheme.typography.bodyLarge)
             val date = java.text.DateFormat.getDateInstance().format(java.util.Date(file.lastModified()))
