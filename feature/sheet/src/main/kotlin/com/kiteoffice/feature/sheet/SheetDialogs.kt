@@ -1,5 +1,7 @@
 package com.kiteoffice.feature.sheet
 
+import androidx.compose.material.icons.rounded.ArrowDropDownCircle
+import androidx.compose.material.icons.rounded.FormatColorFill
 import com.kiteoffice.core.design.onTone
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -542,7 +544,7 @@ internal fun SheetDataTabPanel(
             ) {
                 Row(Modifier.padding(horizontal = 10.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.Rounded.FindReplace, null, Modifier.size(16.dp), tint = sheetGreenAccentText())
-                    Text("Find & Replace", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    Text("Find and replace", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 }
             }
             Surface(
@@ -554,7 +556,21 @@ internal fun SheetDataTabPanel(
             ) {
                 Row(Modifier.padding(horizontal = 10.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.AutoMirrored.Rounded.Label, null, Modifier.size(16.dp), tint = sheetGreenAccentText())
-                    Text("Named Ranges (${state.workbook.namedRanges.count { !it.internal }})", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Named ranges (${state.workbook.namedRanges.count { !it.internal }})", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((label, icon, open) in listOf(Triple("Colour rules", Icons.Rounded.FormatColorFill, { state.showColorRules = true }), Triple("Drop-down list", Icons.Rounded.ArrowDropDownCircle, { state.showListRule = true }))) Surface(
+                onClick = open,
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.weight(1f),
+            ) {
+                Row(Modifier.padding(horizontal = 10.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(icon, null, Modifier.size(16.dp), tint = sheetGreenAccentText())
+                    Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 }
             }
         }
@@ -591,7 +607,7 @@ internal fun SheetFileTabPanel(
                 onClick = onOpenFreeze,
             )
         }
-        Text("Export & Share", style = MaterialTheme.typography.labelLarge)
+        Text("Export and share", style = MaterialTheme.typography.labelLarge)
         SheetExportFormats.forEach { (ext, title, detail) ->
             Surface(
                 shape = RoundedCornerShape(12.dp),
@@ -632,7 +648,7 @@ internal fun SheetFormulaPickerSheet(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("fx", fontFamily = Newsreader, fontStyle = FontStyle.Italic, fontWeight = FontWeight.Bold, fontSize = 24.sp, color = sheetGreenAccentText())
             Spacer(Modifier.width(8.dp))
-            Text("Insert Function", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text("Insert function", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             KiteIconButton(Icons.Rounded.Close, "Close", onDismiss)
         }
         OutlinedTextField(
@@ -688,7 +704,7 @@ internal fun SheetFreezePanesDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Rounded.PushPin, null, tint = sheetGreenAccentText()) },
-        title = { Text("Freeze Panes") },
+        title = { Text("Freeze panes") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -721,7 +737,7 @@ internal fun SheetGoToCellDialog(
     var input by remember { mutableStateOf(currentRef.substringBefore(":")) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Go to Cell") },
+        title = { Text("Go to cell") },
         text = {
             OutlinedTextField(
                 value = input,
@@ -842,7 +858,7 @@ internal fun SheetNamedRangesPanel(state: SheetEditorState) {
     var name by remember { mutableStateOf("") }
     var ref by remember(state.selectionRangeText) { mutableStateOf(state.selectionRangeText) }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Named Ranges", style = MaterialTheme.typography.titleMedium)
+        Text("Named ranges", style = MaterialTheme.typography.titleMedium)
         OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name (e.g. SalesQ1)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(value = ref, onValueChange = { ref = it }, label = { Text("Reference (e.g. A1:B10)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         KiteButton(
@@ -885,7 +901,7 @@ internal fun SheetFindReplaceSheet(
     val hits = state.findHits
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Find & Replace", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text("Find and replace", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             KiteIconButton(Icons.Rounded.Close, "Close", onDismiss)
         }
         OutlinedTextField(value = state.findQuery, onValueChange = { state.findQuery = it; state.activeFindIndex = 0 }, label = { Text("Find") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -927,7 +943,7 @@ internal fun SheetExportSheet(
     onDismiss: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Export Spreadsheet", style = MaterialTheme.typography.titleLarge)
+        Text("Export spreadsheet", style = MaterialTheme.typography.titleLarge)
         SheetExportFormats.forEach { (ext, title, detail) ->
             Surface(
                 shape = RoundedCornerShape(18.dp),
@@ -1019,7 +1035,7 @@ internal fun SheetFileInfoDialog(
     val modifiedText = if (file.isFile && file.lastModified() > 0L) TextFormats.relativeTime(file.lastModified()) else "—"
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("File Info") },
+        title = { Text("File info") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SheetInfoRow("Name", displayName)

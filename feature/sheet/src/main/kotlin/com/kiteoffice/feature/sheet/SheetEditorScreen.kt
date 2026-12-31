@@ -1,5 +1,6 @@
 package com.kiteoffice.feature.sheet
 
+import androidx.activity.compose.BackHandler
 import com.kiteoffice.core.design.onTone
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -235,6 +236,24 @@ fun SheetEditorScreen(
         onBack()
     }
 
+    if (state.showColorRules) ColorRulesSheet(state) { state.showColorRules = false }
+    if (state.showListRule) ListRuleSheet(state) { state.showListRule = false }
+
+    // Back closes what is open before it leaves the sheet.
+    BackHandler {
+        when {
+            showFileTabs -> showFileTabs = false
+            showSheetSwitcher -> showSheetSwitcher = false
+            readToolsOpen -> readToolsOpen = false
+            activeModal != SheetModal.NONE -> activeModal = SheetModal.NONE
+            showChart -> showChart = false
+            toolsOpen -> toolsOpen = false
+            state.selectedObject != null -> state.pickObject(null)
+            isReadMode -> isReadMode = false
+            else -> saveAndBack()
+        }
+    }
+
     val commitAndBlur: () -> Unit = {
         state.commitFormulaBar()
         focusManager.clearFocus()
@@ -276,6 +295,7 @@ fun SheetEditorScreen(
             Column {
                 if (isReadMode) {
                     EditorReadTopBar(
+                        title = displayName,
                         onEdit = {
                             isReadMode = false
                             readToolsOpen = false
@@ -317,7 +337,7 @@ fun SheetEditorScreen(
                         onDismissOverflow = { showOverflow = false },
                         overflowContent = {
                             DropdownMenuItem(
-                                text = { Text("Find & Replace") },
+                                text = { Text("Find and replace") },
                                 leadingIcon = { Icon(Icons.Rounded.FindReplace, null, Modifier.size(18.dp)) },
                                 onClick = { showOverflow = false; activeModal = SheetModal.FIND },
                             )
@@ -332,22 +352,22 @@ fun SheetEditorScreen(
                                 onClick = { showOverflow = false; showChart = true },
                             )
                             DropdownMenuItem(
-                                text = { Text("Sort & Filter") },
+                                text = { Text("Sort and filter") },
                                 leadingIcon = { Icon(Icons.Rounded.FilterList, null, Modifier.size(18.dp)) },
                                 onClick = { showOverflow = false; activeModal = SheetModal.SORT_FILTER },
                             )
                             DropdownMenuItem(
-                                text = { Text("Named Ranges") },
+                                text = { Text("Named ranges") },
                                 leadingIcon = { Icon(Icons.AutoMirrored.Rounded.Label, null, Modifier.size(18.dp)) },
                                 onClick = { showOverflow = false; activeModal = SheetModal.NAMED_RANGES },
                             )
                             DropdownMenuItem(
-                                text = { Text("Freeze Panes") },
+                                text = { Text("Freeze panes") },
                                 leadingIcon = { Icon(Icons.Rounded.PushPin, null, Modifier.size(18.dp)) },
                                 onClick = { showOverflow = false; showFreezeDialog = true },
                             )
                             DropdownMenuItem(
-                                text = { Text("File Info") },
+                                text = { Text("File info") },
                                 leadingIcon = { Icon(Icons.Rounded.Info, null, Modifier.size(18.dp)) },
                                 onClick = { showOverflow = false; showFileInfoDialog = true },
                             )
@@ -634,7 +654,7 @@ fun SheetEditorScreen(
                     )
                     EditorSheetMenuRow(
                         icon = Icons.Rounded.SaveAlt,
-                        label = "Save As",
+                        label = "Save as",
                         trailingText = ".xlsx",
                         onClick = {
                             readToolsOpen = false
@@ -644,7 +664,7 @@ fun SheetEditorScreen(
                     )
                     EditorSheetMenuRow(
                         icon = Icons.Rounded.Share,
-                        label = "Share as Options",
+                        label = "Share",
                         onClick = {
                             readToolsOpen = false
                             showShareSheet = true
@@ -660,7 +680,7 @@ fun SheetEditorScreen(
                     )
                     EditorSheetMenuRow(
                         icon = Icons.Rounded.Info,
-                        label = "File Info",
+                        label = "Details",
                         onClick = {
                             readToolsOpen = false
                             showFileInfoDialog = true
@@ -670,7 +690,7 @@ fun SheetEditorScreen(
                 } else {
                     EditorSheetMenuRow(
                         icon = Icons.Rounded.GridView,
-                        label = "Switch Sheet",
+                        label = "Switch sheet",
                         trailingText = "${state.workbook.sheets.size} sheets",
                         onClick = {
                             readToolsOpen = false
@@ -679,7 +699,7 @@ fun SheetEditorScreen(
                     )
                     EditorSheetMenuRow(
                         icon = Icons.Rounded.PushPin,
-                        label = "Freeze Panes",
+                        label = "Freeze panes",
                         trailingText = if (state.frozenRows > 0 || state.frozenCols > 0) "${state.frozenRows}r, ${state.frozenCols}c" else "Off",
                         onClick = {
                             readToolsOpen = false
@@ -789,7 +809,7 @@ fun SheetEditorScreen(
         var draftName by remember(index) { mutableStateOf(currentName) }
         AlertDialog(
             onDismissRequest = { renameTargetIndex = null },
-            title = { Text("Rename Sheet") },
+            title = { Text("Rename sheet") },
             text = {
                 OutlinedTextField(value = draftName, onValueChange = { draftName = it }, singleLine = true, label = { Text("Sheet name") })
             },

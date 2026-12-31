@@ -1,5 +1,10 @@
 package com.kiteoffice.feature.sheet
 
+import com.kiteoffice.engine.office.SheetRules
+import com.kiteoffice.engine.office.RuleLook
+import com.kiteoffice.engine.office.ListRule
+import com.kiteoffice.engine.office.ColorRule
+import androidx.compose.runtime.derivedStateOf
 import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.Immutable
@@ -65,6 +70,9 @@ data class RenderedCell(
     val isFormula: Boolean,
     val style: CellStyle,
     val number: Double? = null,
+    /** The filled part of a data bar and its colour. */
+    val bar: Float? = null,
+    val barColor: Int = 0,
 )
 
 data class SheetFilter(
@@ -481,6 +489,34 @@ class SheetEditorState(
         }
 
     var showCellMenu by mutableStateOf(false)
+    var showColorRules by mutableStateOf(false)
+    var showListRule by mutableStateOf(false)
+
+    /** What the selected cell offers to choose from. */
+    val choices: List<String>? by derivedStateOf { SheetRules.options(workbook, activeSheetIndex, selectedKey, FormulaEvaluator(workbook)) }
+
+    fun choose(value: String) { formulaText = value; commitFormulaBar() }
+
+    /** The selected cells, or the filled part of the column when only one cell is selected. */
+    fun ruleArea(): CellRange {
+        val area = selectedArea
+        if (area.top != area.bottom || area.left != area.right) return area
+        fun full(r: Int) = !cellStates[CellKey(r, area.left)]?.display.isNullOrEmpty()
+        if (!full(area.top)) return area
+        var top = area.top; while (top > 0 && full(top - 1)) top--
+        var bottom = area.bottom; while (bottom < activeSheet.usedRows - 1 && full(bottom + 1)) bottom++
+        if (top < area.top && cellStates[CellKey(top, area.left)]?.isNumeric == false && cellStates[CellKey(top + 1, area.left)]?.isNumeric == true) top++
+        return area.copy(top = top, bottom = bottom)
+    }
+
+    fun addRule(rule: ColorRule) = change { s -> s.copy(rules = s.rules + rule.copy(priority = (s.rules.maxOfOrNull { it.priority } ?: 0) + 1)) }
+    fun removeRule(rule: ColorRule) = change { s -> s.copy(rules = s.rules - rule) }
+
+    /** Gives the cells in [area] a list to choose from; no choices takes the list away. */
+    fun setChoices(area: CellRange, items: List<String>) = change { s ->
+        val left = s.lists.mapNotNull { it.without(area) }
+        s.copy(lists = if (items.isEmpty()) left else left + ListRule(listOf(area), "\"${items.joinToString(",").replace("\"", "\"\"")}\""))
+    }
     var selectedObject by mutableStateOf<String?>(null)
         private set
     /** Cells tapped while a formula is being written. */
@@ -930,6 +966,7 @@ class SheetEditorState(
         sheet.cells.forEach { (key, cell) ->
             cellStates[key] = renderCell(evaluator, activeSheetIndex, key, cell)
         }
+        looked = emptyMap(); applyLooks(evaluator)
         if (selectedObject != null && sheet.objects.none { it.id == selectedObject }) selectedObject = null
         if (resetSelection) {
             selectedKey = CellKey(0, 0)
@@ -956,11 +993,12 @@ class SheetEditorState(
                 cellStates.remove(key)
             } else {
                 val rendered = renderCell(evaluator, activeSheetIndex, key, cell)
-                if (cellStates[key] != rendered) {
+                if (cellStates[key] != rendered && looked[key] == null) {
                     cellStates[key] = rendered
                 }
             }
         }
+        applyLooks(evaluator)
         if (sheet.usedRows + 20 > visibleRowCount) {
             visibleRowCount = (sheet.usedRows + 30).coerceAtMost(Limits.MAX_SHEET_ROWS)
         }
@@ -981,6 +1019,22 @@ class SheetEditorState(
             style = cell.style,
             number = (value as? EvalValue.Num)?.value,
         )
+    }
+
+    private var looked: Map<CellKey, RuleLook> = emptyMap()
+
+    /** Lays the looks of the colour rules over the cells they are about. One changed value can recolour many cells. */
+    private fun applyLooks(evaluator: FormulaEvaluator) {
+        val next = SheetRules.looks(workbook, activeSheetIndex, evaluator)
+        for (key in looked.keys + next.keys) {
+            val cell = activeSheet.cells[key]
+            val look = next[key]
+            if (look == null && (cell == null || cell.isBlank)) { cellStates.remove(key); continue }
+            val plain = renderCell(evaluator, activeSheetIndex, key, cell ?: Cell())
+            val shown = if (look == null) plain else plain.copy(style = look.on(plain.style), bar = look.bar, barColor = look.barColor)
+            if (cellStates[key] != shown) cellStates[key] = shown
+        }
+        looked = next
     }
 
     private fun rebuildDisplayRows() {

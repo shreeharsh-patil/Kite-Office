@@ -414,6 +414,7 @@ private class CellPainter {
         fun box(m: CellRange): RectF { val c2 = m.right.coerceAtMost(e.cols.size - 2); return RectF(e.x(m.left, v), e.y(e.index(m.top), v), right(c2), bottom(e.index(m.bottom))) }
         // Fills first, then grid lines, then words, so that long text can run over empty neighbours.
         for (i in rows) for (c in cols) state.cellStates[CellKey(e.rows[i], c)]?.style?.backgroundArgb?.let { fill.color = it; canvas.drawRect(e.x(c, v), e.y(i, v), right(c), bottom(i), fill) }
+        for (i in rows) for (c in cols) state.cellStates[CellKey(e.rows[i], c)]?.let { cell -> val part = cell.bar ?: return@let; val x = e.x(c, v) + 2 * k; fill.color = cell.barColor; canvas.drawRect(x, e.y(i, v) + 3 * k, x + (right(c) - x - 2 * k) * part, bottom(i) - 3 * k, fill) }
         line.strokeWidth = maxOf(1f, density * .5f); line.color = ink.grid
         for (i in rows) canvas.drawLine(e.x(cols.first, v), bottom(i), right(cols.last), bottom(i), line)
         for (c in cols) canvas.drawLine(right(c), e.y(rows.first, v), right(c), bottom(rows.last), line)

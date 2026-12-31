@@ -81,8 +81,13 @@ internal fun SheetSelectionBar(state: SheetEditorState, readOnly: Boolean, onRep
     val summary = state.selectionSummary
     val cs = MaterialTheme.colorScheme
     val menu = !readOnly && (picked != null || state.rangeEndKey != null || state.showCellMenu)
-    if (!menu && summary == null) return
+    val choices = if (readOnly || picked != null || state.rangeEndKey != null) null else state.choices
+    if (!menu && summary == null && choices == null) return
     Column(Modifier.fillMaxWidth().background(cs.surface)) {
+        if (choices != null) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            val now = state.cellStates[state.selectedKey]?.display
+            choices.forEach { c -> SheetGreenChip(c, selected = c == now, onClick = { state.choose(c) }) }
+        }
         if (menu) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (picked != null) {
                 if (picked.image != null) SheetGreenChip("Replace", onClick = onReplacePicture)
@@ -100,6 +105,8 @@ internal fun SheetSelectionBar(state: SheetEditorState, readOnly: Boolean, onRep
                     SheetGreenChip("Fill right", onClick = { state.fill(down = false) })
                 }
                 if (state.rangeEndKey != null || state.selectionMerged) SheetGreenChip(if (state.selectionMerged) "Unmerge" else "Merge", onClick = state::toggleMerge)
+                SheetGreenChip("Colour rule", onClick = { state.showColorRules = true })
+                SheetGreenChip("Drop-down", onClick = { state.showListRule = true })
                 SheetGreenChip("Clear", onClick = state::clearSelectedCells)
             }
         }
