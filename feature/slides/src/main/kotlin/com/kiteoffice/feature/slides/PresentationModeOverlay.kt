@@ -1,5 +1,17 @@
 package com.kiteoffice.feature.slides
 
+import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.Adjust
+import androidx.compose.material.icons.rounded.Draw
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Path
 import android.app.Activity
 import android.view.WindowManager
 import androidx.compose.animation.AnimatedContent
@@ -92,6 +104,11 @@ internal fun PresentationModeOverlay(
     var currentIndex by remember { mutableIntStateOf(initialIndex.coerceIn(0, slides.lastIndex)) }
     var showChrome by remember { mutableStateOf(true) }
     var showNotes by remember { mutableStateOf(initialShowNotes) }
+    var tool by remember { mutableStateOf<ShowTool?>(null) }
+    val ink = remember { mutableStateMapOf<Int, List<List<Offset>>>() }
+    var spot by remember { mutableStateOf<Offset?>(null) }
+    var seconds by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { while (true) { delay(1000); seconds++ } }
     var dragAccum by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(currentIndex, autoPlaySeconds, slides.size) {
@@ -177,13 +194,38 @@ internal fun PresentationModeOverlay(
                     label = "slide-presentation-transition",
                 ) { idx ->
                     val slide = slides[idx.coerceIn(0, slides.lastIndex)]
-                    SlidePreviewSurface(
-                        deck = deck,
-                        slide = slide,
-                        defaultBackgroundArgb = defaultBackgroundArgb,
-                        cornerRadius = 12.dp,
-                        modifier = Modifier.fillMaxWidth().widthIn(max = 1200.dp),
-                    )
+                    Box(Modifier.fillMaxWidth().widthIn(max = 1200.dp)) {
+                        SlidePreviewSurface(
+                            deck = deck,
+                            slide = slide,
+                            defaultBackgroundArgb = defaultBackgroundArgb,
+                            cornerRadius = 12.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Canvas(
+                            Modifier.matchParentSize().then(if (tool == null) Modifier else Modifier.pointerInput(tool, idx) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(); down.consume()
+                                    fun at(p: Offset) = Offset(p.x / size.width, p.y / size.height)
+                                    if (tool == ShowTool.PEN) ink[idx] = ink[idx].orEmpty() + listOf(listOf(at(down.position))) else spot = at(down.position)
+                                    while (true) {
+                                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                        change.consume()
+                                        if (!change.pressed) break
+                                        if (tool == ShowTool.PEN) ink[idx] = ink[idx].orEmpty().let { it.dropLast(1) + listOf(it.last() + at(change.position)) } else spot = at(change.position)
+                                    }
+                                    spot = null
+                                }
+                            }),
+                        ) {
+                            fun on(p: Offset) = Offset(p.x * size.width, p.y * size.height)
+                            for (line in ink[idx].orEmpty()) {
+                                if (line.size == 1) drawCircle(PenRed, 2.dp.toPx(), on(line[0]))
+                                else drawPath(Path().apply { line.forEachIndexed { i, p -> on(p).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } } }, PenRed, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                            }
+                            spot?.let { drawCircle(PenRed.copy(alpha = .28f), 15.dp.toPx(), on(it)); drawCircle(PenRed, 6.dp.toPx(), on(it)) }
+                        }
+                    }
                 }
             }
 
@@ -203,7 +245,7 @@ internal fun PresentationModeOverlay(
                 ) {
                     Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("SPEAKER NOTES · SLIDE ${currentIndex + 1}", style = MaterialTheme.typography.labelSmall, color = SlidesOrange)
+                            Text("Notes for slide ${currentIndex + 1}", style = MaterialTheme.typography.labelSmall, color = SlidesOrange)
                             Icon(
                                 Icons.Rounded.Close,
                                 "Hide notes",
@@ -235,7 +277,7 @@ internal fun PresentationModeOverlay(
                 ) {
                     Surface(shape = RoundedCornerShape(50), color = Color(0xFF1E221A).copy(alpha = 0.88f)) {
                         Text(
-                            "${currentIndex + 1} / ${slides.size}",
+                            "${currentIndex + 1} / ${slides.size}   ${seconds / 60}:${"%02d".format(seconds % 60)}",
                             color = Color(0xFFF3EFE6),
                             style = MaterialTheme.typography.labelMedium,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -263,7 +305,7 @@ internal fun PresentationModeOverlay(
                             ) {
                                 Icon(
                                     if (autoPlaySeconds != null) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    "Auto Play",
+                                    "Auto play",
                                     Modifier.size(15.dp),
                                 )
                                 Text(
@@ -335,11 +377,9 @@ internal fun PresentationModeOverlay(
                                     enabled = currentIndex > 0,
                                     onClick = goPrev,
                                 )
-                                Text(
-                                    "Tap edges or swipe",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFFC9C7BA),
-                                )
+                                ShowToolButton(Icons.Rounded.Draw, "Draw on the slide", tool == ShowTool.PEN) { tool = if (tool == ShowTool.PEN) null else ShowTool.PEN }
+                                ShowToolButton(Icons.Rounded.Adjust, "Pointer", tool == ShowTool.POINTER) { tool = if (tool == ShowTool.POINTER) null else ShowTool.POINTER }
+                                if (!ink[currentIndex].isNullOrEmpty()) ShowToolButton(Icons.AutoMirrored.Rounded.Undo, "Take back the last line", false) { ink[currentIndex] = ink[currentIndex].orEmpty().dropLast(1) }
                                 PresenterCircleButton(
                                     icon = Icons.AutoMirrored.Rounded.NavigateNext,
                                     description = "Next slide",
@@ -358,6 +398,17 @@ internal fun PresentationModeOverlay(
                 )
             }
         }
+    }
+}
+
+private enum class ShowTool { PEN, POINTER }
+
+private val PenRed = Color(0xFFE5391C)
+
+@Composable
+private fun ShowToolButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, on: Boolean, onClick: () -> Unit) {
+    Box(Modifier.size(38.dp).clip(CircleShape).background(if (on) SlidesOrange else Color.Transparent).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, description, tint = Color(0xFFF3EFE6), modifier = Modifier.size(20.dp))
     }
 }
 

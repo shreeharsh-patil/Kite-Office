@@ -1,5 +1,6 @@
 package com.kiteoffice.feature.slides
 
+import androidx.compose.ui.graphics.drawscope.clipRect
 import com.kiteoffice.core.design.objectGestures
 import com.kiteoffice.core.design.Pose
 import com.kiteoffice.core.design.ObjectHost
@@ -84,7 +85,7 @@ internal fun InteractiveSlideCanvas(
     Box(
         modifier
             .aspectRatio(deck.aspectRatio)
-            .shadow(6.dp, RoundedCornerShape(4.dp), ambientColor = Color.Black.copy(alpha = .16f), spotColor = Color.Black.copy(alpha = .2f))
+            .shadow(6.dp, RoundedCornerShape(4.dp), clip = false, ambientColor = Color.Black.copy(alpha = .16f), spotColor = Color.Black.copy(alpha = .2f))
             .background(Color(slide.backgroundArgb ?: defaultBackgroundArgb))
             .border(.5.dp, Color.Black.copy(alpha = .12f)),
     ) {
@@ -117,7 +118,8 @@ internal fun InteractiveSlideCanvas(
                 },
         ) {
             loaded // read here so that the slide is drawn again
-            drawIntoCanvas { SlidePainter.draw(it.nativeCanvas, size.width, size.height, deck, slide, defaultBackgroundArgb, editing = true) }
+            // The slide ends at its edge; the handles of what reaches over it stay visible.
+            clipRect { drawIntoCanvas { SlidePainter.draw(it.nativeCanvas, size.width, size.height, deck, slide, defaultBackgroundArgb, editing = true) } }
             slide.blocks.firstOrNull { it.id == moving }?.let { b ->
                 val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))
                 if (abs(b.x + b.width / 2 - .5f) < .002f) drawLine(SlidesOrange, Offset(size.width / 2, 0f), Offset(size.width / 2, size.height), 1.5.dp.toPx(), pathEffect = dash)

@@ -445,7 +445,7 @@ internal fun SlideDesignPanel(
             )
         }
 
-        Text("Deck Themes", style = MaterialTheme.typography.titleSmall)
+        Text("Deck themes", style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SlideThemes.themes.forEach { theme ->
                 val selected = theme.name.equals(state.deck.themeName, ignoreCase = true)
@@ -472,7 +472,7 @@ internal fun SlideDesignPanel(
             }
         }
 
-        Text("Background Color", style = MaterialTheme.typography.titleSmall)
+        Text("Background color", style = MaterialTheme.typography.titleSmall)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SlidesPalettes.backgrounds.forEach { (name, argb) ->
                 PaletteSwatch(
@@ -486,7 +486,7 @@ internal fun SlideDesignPanel(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-        Text("Slide Layout", style = MaterialTheme.typography.titleSmall)
+        Text("Slide layout", style = MaterialTheme.typography.titleSmall)
         Text("Your text, pictures and notes stay on the slide.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SlideLayoutPreset.entries.forEach { preset ->
@@ -497,7 +497,7 @@ internal fun SlideDesignPanel(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-        Text("Presenter Transition", style = MaterialTheme.typography.titleSmall)
+        Text("Presenter transition", style = MaterialTheme.typography.titleSmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PresentationSlideTransition.entries.forEach { mode ->
                 KiteChip(mode.label, selected = state.presentationTransition == mode, onClick = { state.setTransition(mode) })
@@ -557,7 +557,7 @@ internal fun SlidesFilePanel(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Column(Modifier.weight(1f)) {
-                Text("Presentation File", style = MaterialTheme.typography.titleSmall)
+                Text("Presentation file", style = MaterialTheme.typography.titleSmall)
                 val savedNote = state.lastSavedAt?.let { "Last saved ${TextFormats.relativeTime(it)}" } ?: state.saveStatus.label
                 Text(savedNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -585,7 +585,7 @@ internal fun SlidesFilePanel(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-        Text("Export & Share", style = MaterialTheme.typography.titleSmall)
+        Text("Export and share", style = MaterialTheme.typography.titleSmall)
         state.exportCapabilities.forEach { cap ->
             val ext = cap.format.lowercase()
             val title = when (ext) {
@@ -630,7 +630,7 @@ internal fun AddSlideLayoutSheet(
         Modifier.fillMaxWidth().padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("New Slide Layout", style = MaterialTheme.typography.titleLarge)
+        Text("New slide layout", style = MaterialTheme.typography.titleLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SlideLayoutPreset.entries.forEach { preset ->
                 Surface(
@@ -661,7 +661,7 @@ internal fun SlidesReorderSheet(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Reorder Slides", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            Text("Reorder slides", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
             KiteIconButton(Icons.Rounded.Close, "Close", onDismiss)
         }
         LazyColumn(
@@ -719,7 +719,7 @@ internal fun SlidesExportSheet(
     onDismiss: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Export & Share", style = MaterialTheme.typography.titleLarge)
+        Text("Export and share", style = MaterialTheme.typography.titleLarge)
         Text("Save a copy via the system picker or share directly.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(4.dp))
         capabilities.forEach { cap ->
@@ -868,18 +868,18 @@ internal fun SlidesReadToolsDrawer(
                             )
                             EditorSheetMenuRow(
                                 icon = Icons.Rounded.SaveAlt,
-                                label = "Save As",
+                                label = "Save as",
                                 trailingText = ".${state.extension.lowercase().ifBlank { "pptx" }}",
                                 onClick = { onDismiss(); onSaveAsSaf() },
                             )
                             EditorSheetMenuRow(
                                 icon = Icons.Rounded.Share,
-                                label = "Share as Options",
+                                label = "Share",
                                 onClick = { onDismiss(); onOpenShareOptions() },
                             )
                             EditorSheetMenuRow(
                                 icon = Icons.Rounded.Image,
-                                label = "Export Images",
+                                label = "Save as pictures",
                                 trailingText = "PNG",
                                 onClick = { onDismiss(); onExportImages() },
                             )
@@ -891,7 +891,7 @@ internal fun SlidesReadToolsDrawer(
                             )
                             EditorSheetMenuRow(
                                 icon = Icons.Rounded.Info,
-                                label = "File Info",
+                                label = "Details",
                                 trailingText = TextFormats.bytes(state.fileSizeBytes),
                                 onClick = { onDismiss(); onOpenFileInfo() },
                             )
@@ -899,19 +899,19 @@ internal fun SlidesReadToolsDrawer(
                         1 -> {
                             EditorSheetMenuRow(
                                 icon = Icons.Rounded.PlayArrow,
-                                label = "Current Page",
+                                label = "From this slide",
                                 trailingText = "Slide ${state.selectedSlideIndex + 1}",
                                 onClick = { onDismiss(); onPlayFromCurrent() },
                             )
                             EditorSheetMenuRow(
                                 icon = Icons.Rounded.FirstPage,
-                                label = "First Page",
+                                label = "From the first slide",
                                 trailingText = "Slide 1",
                                 onClick = { onDismiss(); onPlayFromFirst() },
                             )
                             EditorSheetMenuRow(
                                 icon = Icons.Rounded.Timer,
-                                label = "Auto Play",
+                                label = "Auto play",
                                 onClick = state::cycleAutoPlay,
                                 trailingContent = {
                                     Surface(
@@ -929,7 +929,7 @@ internal fun SlidesReadToolsDrawer(
                             )
                             EditorSheetMenuRow(
                                 icon = Icons.AutoMirrored.Rounded.SpeakerNotes,
-                                label = "Speaker Notes",
+                                label = "Speaker notes",
                                 onClick = { state.showNotesInPresenter = !state.showNotesInPresenter },
                                 trailingContent = {
                                     Switch(
@@ -1109,10 +1109,10 @@ internal fun SlidesThumbnailGridOverlay(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    MiniLabeledChip("Move Left", Icons.AutoMirrored.Rounded.ArrowBack, enabled = selIdx > 0) {
+                    MiniLabeledChip("Move left", Icons.AutoMirrored.Rounded.ArrowBack, enabled = selIdx > 0) {
                         state.moveSlide(selIdx, -1)
                     }
-                    MiniLabeledChip("Move Right", Icons.AutoMirrored.Rounded.ArrowForward, enabled = selIdx < slides.lastIndex) {
+                    MiniLabeledChip("Move right", Icons.AutoMirrored.Rounded.ArrowForward, enabled = selIdx < slides.lastIndex) {
                         state.moveSlide(selIdx, 1)
                     }
                     MiniLabeledChip("Duplicate", Icons.Rounded.ContentCopy, enabled = true) {
@@ -1141,7 +1141,7 @@ internal fun SlidesFileInfoDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Rounded.Info, null, tint = SlidesOrange) },
-        title = { Text("File Info") },
+        title = { Text("File info") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 InfoRow("Name", state.displayName)

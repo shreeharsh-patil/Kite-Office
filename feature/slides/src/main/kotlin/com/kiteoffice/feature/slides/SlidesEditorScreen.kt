@@ -296,6 +296,7 @@ fun SlidesEditorScreen(
         topBar = {
             if (state.isReadMode) {
                 EditorReadTopBar(
+                    title = displayName,
                     onEdit = { if (docReady) state.isReadMode = false },
                     editLabel = "Edit",
                     tabCount = tabCount,
@@ -561,7 +562,7 @@ fun SlidesEditorScreen(
                             onDismissKeyboard = dismissKeyboard,
                         ) {
                             if (sel != null) {
-                                if (sel.isPicture) EditorToolToggle(Icons.Rounded.Crop, "Picture", toolsOpen && activeToolTab == TAB_EDIT, { openToolTab(TAB_EDIT) }, SlidesOrange)
+                                if (sel.isPicture) EditorToolToggle(Icons.Rounded.Crop, "Crop", toolsOpen && activeToolTab == TAB_EDIT, { openToolTab(TAB_EDIT) }, SlidesOrange)
                                 else {
                                     EditorToolToggle(Icons.Rounded.Edit, "Edit", quickEditBlockId != null, { openBlock(sel.id) }, SlidesOrange)
                                     EditorToolToggle(Icons.Rounded.Tune, "Format", toolsOpen && activeToolTab == TAB_EDIT, { openToolTab(TAB_EDIT) }, SlidesOrange)
@@ -944,14 +945,14 @@ private fun SlidesEditTopBar(
                 Box {
                     KiteIconButton(Icons.Rounded.MoreVert, "More actions", onToggleOverflow, tint = onBar, enabled = docReady, modifier = Modifier.size(36.dp))
                     DropdownMenu(expanded = showOverflow, onDismissRequest = onDismissOverflow) {
-                        DropdownMenuItem(text = { Text("Add Slide") }, leadingIcon = { Icon(Icons.Rounded.Add, null) }, onClick = { onDismissOverflow(); onAddSlide() })
-                        DropdownMenuItem(text = { Text("Reorder Slides") }, leadingIcon = { Icon(Icons.Rounded.SwapHoriz, null) }, onClick = { onDismissOverflow(); onReorderSlides() })
+                        DropdownMenuItem(text = { Text("Add slide") }, leadingIcon = { Icon(Icons.Rounded.Add, null) }, onClick = { onDismissOverflow(); onAddSlide() })
+                        DropdownMenuItem(text = { Text("Reorder slides") }, leadingIcon = { Icon(Icons.Rounded.SwapHoriz, null) }, onClick = { onDismissOverflow(); onReorderSlides() })
                         DropdownMenuItem(text = { Text("Transition: $transitionLabel") }, leadingIcon = { Icon(Icons.Rounded.Palette, null) }, onClick = { onDismissOverflow(); onCycleTransition() })
-                        DropdownMenuItem(text = { Text("Speaker Notes") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.SpeakerNotes, null) }, onClick = { onDismissOverflow(); onOpenNotes() })
-                        DropdownMenuItem(text = { Text("Save Now") }, leadingIcon = { Icon(Icons.Rounded.Save, null) }, onClick = { onDismissOverflow(); onSaveNow() })
+                        DropdownMenuItem(text = { Text("Speaker notes") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.SpeakerNotes, null) }, onClick = { onDismissOverflow(); onOpenNotes() })
+                        DropdownMenuItem(text = { Text("Save now") }, leadingIcon = { Icon(Icons.Rounded.Save, null) }, onClick = { onDismissOverflow(); onSaveNow() })
                         DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = { onDismissOverflow(); onOpenShare() })
                         DropdownMenuItem(text = { Text("Export or save as PDF") }, leadingIcon = { Icon(Icons.Rounded.SaveAlt, null) }, onClick = { onDismissOverflow(); onOpenExport() })
-                        DropdownMenuItem(text = { Text("Close File") }, leadingIcon = { Icon(Icons.Rounded.Close, null) }, onClick = { onDismissOverflow(); onCloseFile() })
+                        DropdownMenuItem(text = { Text("Close file") }, leadingIcon = { Icon(Icons.Rounded.Close, null) }, onClick = { onDismissOverflow(); onCloseFile() })
                     }
                 }
             }

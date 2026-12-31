@@ -118,7 +118,11 @@ internal fun SlideTextBar(state: SlidesEditorState, block: SlideBlock, onDone: (
     var field by remember(block.id) { mutableStateOf(TextFieldValue(block.text, TextRange(block.text.length))) }
     LaunchedEffect(block.id) { focus.requestFocus() }
     // Undo, or a list button, changes the text from outside the field.
-    LaunchedEffect(block.text) { if (field.text != block.text) field = TextFieldValue(block.text, TextRange(block.text.length)) }
+    LaunchedEffect(block.text) {
+        // The deck is asked again, because more letters may have been typed since this text was shown.
+        val now = state.currentSlide.blocks.firstOrNull { it.id == block.id }?.text ?: return@LaunchedEffect
+        if (field.text != now) field = TextFieldValue(now, TextRange(now.length))
+    }
     Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
