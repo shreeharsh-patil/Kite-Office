@@ -1,5 +1,6 @@
 package com.kiteoffice.feature.pdf
 
+import com.kiteoffice.engine.pdf.PdfLink
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.draw.clipToBounds
@@ -107,6 +108,8 @@ fun PdfPageViewer(
     onChangeStart: () -> Unit,
     onChange: (PdfAnnotationDraft) -> Unit,
     modifier: Modifier = Modifier,
+    links: Map<Int, List<PdfLink>> = emptyMap(),
+    onLink: (PdfLink) -> Unit = {},
 ) {
     var panX by remember { mutableFloatStateOf(0f) }
     val currentZoom by rememberUpdatedState(zoom)
@@ -203,6 +206,8 @@ fun PdfPageViewer(
                     onSelect = onSelect,
                     onChangeStart = onChangeStart,
                     onChange = onChange,
+                    links = links[pageIndex].orEmpty(),
+                    onLink = onLink,
                 )
                 }
                 }
@@ -261,7 +266,11 @@ private fun PdfPageCard(
     onSelect: (String?) -> Unit,
     onChangeStart: () -> Unit,
     onChange: (PdfAnnotationDraft) -> Unit,
+    links: List<PdfLink>,
+    onLink: (PdfLink) -> Unit,
 ) {
+    val areas by rememberUpdatedState(links)
+    val follow by rememberUpdatedState(onLink)
     val shown by rememberUpdatedState(annotations)
     val chosen by rememberUpdatedState(selectedId)
     val select by rememberUpdatedState(onSelect)
@@ -331,8 +340,11 @@ private fun PdfPageCard(
                                 override fun grab(at: Offset) = hold(find(at, any = false))?.also { select(held!!.id) }
                                 override fun tap(at: Offset) {
                                     val found = find(at, any = true)
+                                    val x = at.x / w; val y = at.y / h
+                                    val link = if (toolMode == PdfToolMode.VIEW) areas.firstOrNull { x >= it.area.left && x <= it.area.right && y >= it.area.top && y <= it.area.bottom } else null
                                     when {
                                         found != null -> select(found.id)
+                                        link != null -> follow(link)
                                         toolMode == PdfToolMode.TEXT_NOTE -> currentOnTextNoteRequested(at.toNorm(size))
                                         toolMode == PdfToolMode.SIGNATURE -> currentOnSignatureRequested(at.toNorm(size))
                                         else -> select(null)

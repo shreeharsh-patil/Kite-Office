@@ -1,5 +1,7 @@
 package com.kiteoffice.feature.pdf
 
+import com.kiteoffice.core.design.Links
+import com.kiteoffice.core.design.LinkDialog
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import com.kiteoffice.core.design.ReadAloud
 import androidx.compose.material3.AlertDialog
@@ -537,6 +539,9 @@ fun PdfEditorScreen(
                             )
                         }
                         else -> {
+                            var asking by remember { mutableStateOf<String?>(null) }
+                            val linkScope = rememberCoroutineScope()
+                            asking?.let { LinkDialog(it) { asking = null } }
                             PdfPageViewer(
                                 pages = controller.pages,
                                 renderer = controller.renderer,
@@ -556,6 +561,13 @@ fun PdfEditorScreen(
                                 onSelect = { controller.selectedAnnotationId = it },
                                 onChangeStart = controller::beginAnnotationChange,
                                 onChange = controller::changeAnnotation,
+                                links = controller.links,
+                                onLink = { link ->
+                                    val url = link.url
+                                    val page = link.page
+                                    if (url != null) Links.address(url)?.let { asking = it }
+                                    else if (page != null) linkScope.launch { listState.scrollToItem(page.coerceIn(0, (controller.pages.size - 1).coerceAtLeast(0))) }
+                                },
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }

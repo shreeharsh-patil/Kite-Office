@@ -34,6 +34,8 @@ data class Cell(
     /** Formula expression without the leading '='. */
     val formula: String? = null,
     val style: CellStyle = CellStyle(),
+    /** Where the cell's hyperlink goes. Read from the file, which keeps it when saving. */
+    val link: String? = null,
 ) {
     val isBlank: Boolean get() = input.isEmpty() && formula == null && style == CellStyle()
     val editorText: String get() = formula?.let { "=$it" } ?: input

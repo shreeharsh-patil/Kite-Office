@@ -192,6 +192,12 @@ internal class XlsxReader(private val zip: Map<String, ByteArray>) {
             }
         }
         val rels = PartRels.of(zip, part)
+        for (link in root.kid("hyperlinks")?.kids("hyperlink").orEmpty()) {
+            val target = rels.list.firstOrNull { it.id == link.relId("id") && it.external }?.target ?: continue
+            val ref = link.attr("ref")?.substringBefore(':')?.let { CELL_REF.matchEntire(it) } ?: continue
+            val key = CellKey((ref.groupValues[2].toIntOrNull() ?: continue) - 1, TextFormats.columnIndex(ref.groupValues[1]))
+            cells[key]?.let { cells[key] = it.copy(link = target) }
+        }
         return Sheet(
             name, cells, widths, heights, frozen("ySplit"), frozen("xSplit"),
             merges = root.kid("mergeCells")?.kids().orEmpty().mapNotNull { it.attr("ref")?.let(CellRange::parse) },

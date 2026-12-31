@@ -1,5 +1,7 @@
 package com.kiteoffice.feature.pdf
 
+import com.kiteoffice.engine.pdf.PdfLinks
+import com.kiteoffice.engine.pdf.PdfLink
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -251,6 +253,14 @@ class PdfEditorController(
         }
     }
 
+    var links by mutableStateOf<Map<Int, List<PdfLink>>>(emptyMap())
+        private set
+
+    private fun loadLinks(source: File, password: String?) {
+        links = emptyMap()
+        scope.launch { links = withContext(Dispatchers.IO) { runCatching { PdfLinks.read(source, password) }.getOrDefault(emptyMap()) } }
+    }
+
     private suspend fun openInternal(password: String?) {
         if (password.isNullOrEmpty()) {
             // The pages come first; title, author and form fields follow while the user already reads.
@@ -261,6 +271,7 @@ class PdfEditorController(
             renderVersion++
             isLoading = false
             loadError = null
+            loadLinks(file, null)
             scope.launch {
                 val meta = withContext(Dispatchers.IO) { runCatching { PdfEngine.inspect(file, null).first }.getOrNull() } ?: return@launch
                 metadata = meta
@@ -291,6 +302,7 @@ class PdfEditorController(
         }
 
         val renderedSizes = renderer.open(targetForRenderer, version = System.nanoTime())
+        loadLinks(targetForRenderer, null)
         metadata = meta
         pages = if (renderedSizes.isNotEmpty()) renderedSizes else inspectedPages
         if (currentPageIndex >= pages.size) {

@@ -1,5 +1,8 @@
 package com.kiteoffice.feature.slides
 
+import androidx.compose.material3.TextButton
+import com.kiteoffice.core.design.LinkDialog
+import com.kiteoffice.core.design.Links
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Adjust
 import androidx.compose.material.icons.rounded.Draw
@@ -227,6 +230,19 @@ internal fun PresentationModeOverlay(
                         }
                     }
                 }
+            }
+
+            // Addresses written on the slide
+            val urls = remember(currentIndex, slides) {
+                slides[currentIndex].blocks.flatMap { b -> Links.find(b.text).map { it.second } }.distinct().take(3)
+            }
+            var asking by remember { mutableStateOf<String?>(null) }
+            asking?.let { LinkDialog(it) { asking = null } }
+            if (showChrome && !showNotes && urls.isNotEmpty()) Column(
+                Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 76.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                urls.forEach { url -> TextButton({ asking = url }) { Text(url.removePrefix("https://").removePrefix("mailto:"), color = SlidesOrange, maxLines = 1) } }
             }
 
             // Optional speaker notes peek drawer

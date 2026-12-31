@@ -1,5 +1,7 @@
 package com.kiteoffice.feature.sheet
 
+import com.kiteoffice.core.design.Links
+import com.kiteoffice.core.design.LinkDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.foundation.Canvas
@@ -82,8 +84,14 @@ internal fun SheetSelectionBar(state: SheetEditorState, readOnly: Boolean, onRep
     val cs = MaterialTheme.colorScheme
     val menu = !readOnly && (picked != null || state.rangeEndKey != null || state.showCellMenu)
     val choices = if (readOnly || picked != null || state.rangeEndKey != null) null else state.choices
-    if (!menu && summary == null && choices == null) return
+    val selected = state.activeSheet.cells[state.selectedKey]
+    val link = if (picked != null || selected == null) null else selected.link?.let(Links::address)
+        ?: Links.find(selected.formula?.takeIf { it.startsWith("HYPERLINK", true) } ?: state.cellStates[state.selectedKey]?.display.orEmpty()).firstOrNull()?.second
+    var asking by remember { mutableStateOf<String?>(null) }
+    asking?.let { LinkDialog(it) { asking = null } }
+    if (!menu && summary == null && choices == null && link == null) return
     Column(Modifier.fillMaxWidth().background(cs.surface)) {
+        if (link != null) Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) { SheetGreenChip("Open link", onClick = { asking = link }) }
         if (choices != null) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             val now = state.cellStates[state.selectedKey]?.display
             choices.forEach { c -> SheetGreenChip(c, selected = c == now, onClick = { state.choose(c) }) }

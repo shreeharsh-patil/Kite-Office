@@ -143,6 +143,7 @@ internal class FormulaFunctions(private val ev: FormulaEvaluator) {
 
         // ---- Text ----
         "LEN" -> num(a.text(0).length)
+        "HYPERLINK" -> str(a.text(if (a.flat.size > 1) 1 else 0))
         "UPPER" -> str(a.text(0).uppercase(Locale.ROOT))
         "LOWER" -> str(a.text(0).lowercase(Locale.ROOT))
         "PROPER" -> str(proper(a.text(0)))

@@ -1,5 +1,8 @@
 package com.kiteoffice.feature.word
 
+import androidx.compose.material3.TextButton
+import com.kiteoffice.core.design.LinkDialog
+import com.kiteoffice.core.design.Links
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.onPlaced
 import kotlin.math.roundToInt
@@ -349,10 +352,19 @@ internal fun styledText(
                 ),
                 pos, end,
             )
-            val link = run.link
-            if (links && link != null && Regex("(?i)(https?://|mailto:|tel:).+").matches(link)) addLink(LinkAnnotation.Url(link), pos, end)
+            val link = run.link?.let(Links::address)
+            if (links && link != null) addLink(LinkAnnotation.Url(link), pos, end)
         }
         pos = end
+    }
+    // Addresses typed as plain text can be tapped too.
+    if (links) {
+        var at = 0
+        val linked = runs.map { r -> (at until at + r.text.length).also { at += r.text.length } to (r.link != null) }.filter { it.second }.map { it.first }
+        for ((range, url) in Links.find(text)) if (linked.none { range.first in it }) {
+            addStyle(SpanStyle(textDecoration = TextDecoration.Underline), range.first, range.last + 1)
+            addLink(LinkAnnotation.Url(url), range.first, range.last + 1)
+        }
     }
     if (query.isNotEmpty()) {
         var from = text.indexOf(query, 0, !matchCase)
@@ -431,6 +443,13 @@ internal fun WordBlockEditorRow(state: WordEditorState, block: WordBlock, select
                     .onFocusChanged { if (it.isFocused) { onFocus(); state.activeCell = null; state.moveCursor(field.selection.min, field.selection.max, typed = false) } },
             )
         }
+    }
+    // A tap in the editor places the cursor, so a link there gets a button of its own.
+    if (selected) {
+        val url = block.runs.firstNotNullOfOrNull { it.link?.let(Links::address) } ?: Links.find(block.text).firstOrNull()?.second
+        var asking by remember { mutableStateOf<String?>(null) }
+        asking?.let { LinkDialog(it) { asking = null } }
+        if (url != null) TextButton({ asking = url }) { Text("Open link") }
     }
 }
 
