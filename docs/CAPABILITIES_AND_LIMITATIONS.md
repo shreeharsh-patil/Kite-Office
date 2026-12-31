@@ -41,6 +41,7 @@ Slides, layouts, themes, text, shapes, pictures, tables, charts, notes and a ful
 
 Highlight, draw, notes, signature pictures, forms, merge, split, rotate, extract, reorder, watermark, page numbers, compress, protect, unlock, pictures to PDF and back, read aloud, PDF to Word (text only) and PDF to Excel (tables, found by where the words stand). Scans become PDFs with searchable text.
 
+- Free up space finds documents on the phone that are identical byte for byte and moves the ticked copies to a bin kept for 30 days. It does not look for files that are only similar.
 - The scanner finds the page, takes the picture by itself when the phone is held still, and straightens it. Corners can be moved by hand, and both sides of a card fit on one page.
 - Text recognition runs on the phone and reads the Latin alphabet only.
 - Notes and stamps written into a PDF use Latin characters.
