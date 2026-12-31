@@ -1,5 +1,15 @@
 package com.kiteoffice.feature.pdf
 
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.gestures.rememberScrollableState
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.runtime.mutableIntStateOf
@@ -20,9 +30,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculatePan
-import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -60,7 +67,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -107,6 +113,9 @@ fun PdfPageViewer(
     val isDarkCanvas = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val readingBackdrop = if (isDarkCanvas) Color(0xFF0C0C0C) else Color(0xFFE9E8E5)
 
+    val changeZoom by rememberUpdatedState(onZoomChange)
+    val held by rememberUpdatedState(selectedId)
+
     LaunchedEffect(zoom) {
         if (zoom <= 1.01f) panX = 0f
     }
@@ -115,39 +124,38 @@ fun PdfPageViewer(
         modifier = modifier
             .fillMaxSize()
             .background(readingBackdrop)
-            .pointerInput(toolMode, zoom) {
-                // Pinch-to-zoom and horizontal pan only when 2+ pointers or already zoomed in;
-                // single finger at zoom == 1f passes through cleanly to LazyColumn scroll.
+            .clipToBounds()
+            .pointerInput(Unit) {
                 awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    val viewportWidth = size.width.toFloat()
-                    do {
-                        val event = awaitPointerEvent()
-                        val pointerCount = event.changes.count { it.pressed }
-                        // The page itself stays put while markup on it is moved or turned.
-                        if (event.changes.any { it.isConsumed }) continue
-                        if (pointerCount >= 2) {
-                            val zoomChange = event.calculateZoom()
-                            val panChange = event.calculatePan()
-                            val nextZoom = (zoom * zoomChange).coerceIn(1f, 3.5f)
-                            onZoomChange(nextZoom)
-                            val maxPan = ((nextZoom - 1f) * viewportWidth) / 2f
-                            panX = (panX + panChange.x).coerceIn(-maxPan, maxPan)
-                            event.changes.forEach { if (it.positionChanged()) it.consume() }
-                        } else if (toolMode == PdfToolMode.VIEW && zoom > 1.05f && pointerCount == 1) {
-                            val panChange = event.calculatePan()
-                            if (kotlin.math.abs(panChange.x) > kotlin.math.abs(panChange.y) * 0.7f) {
-                                val maxPan = ((zoom - 1f) * viewportWidth) / 2f
-                                panX = (panX + panChange.x).coerceIn(-maxPan, maxPan)
-                                event.changes.forEach { if (it.positionChanged()) it.consume() }
-                            }
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    // What lay between the fingers when they came down stays between them.
+                    var anchor: ZoomAnchor? = null
+                    var apart = 1f
+                    while (true) {
+                        var event = awaitPointerEvent(PointerEventPass.Initial)
+                        // Two fingers on selected markup turn and resize that instead.
+                        if (held != null && anchor == null) {
+                            event = awaitPointerEvent(PointerEventPass.Main)
+                            if (event.changes.any { it.isConsumed }) { if (event.changes.none { it.pressed }) break; continue }
                         }
-                    } while (event.changes.any { it.pressed })
+                        val on = event.changes.filter { it.pressed }
+                        if (on.isEmpty()) break
+                        if (on.size < 2) { if (anchor != null) event.changes.forEach { it.consume() }; continue }
+                        val middle = (on[0].position + on[1].position) / 2f
+                        val distance = (on[0].position - on[1].position).getDistance().coerceAtLeast(1f)
+                        val a = anchor ?: ZoomAnchor.at(listState, middle, currentZoom, panX, size.width.toFloat()).also { anchor = it; apart = distance }
+                        val next = (a.zoom * distance / apart).coerceIn(1f, 5f)
+                        changeZoom(next)
+                        panX = a.place(listState, middle, next, size.width.toFloat())
+                        event.changes.forEach { it.consume() }
+                    }
                 }
             },
     ) {
         val density = LocalDensity.current
         val availableWidthPx = with(density) { (maxWidth - 24.dp).toPx().roundToInt().coerceAtLeast(240) }
+        val viewWidth = constraints.maxWidth.toFloat()
+        val sideways = rememberScrollableState { d -> val most = (currentZoom - 1f) * viewWidth / 2; val next = (panX + d).coerceIn(-most, most); val used = next - panX; panX = next; used }
         val rawRenderWidth = (availableWidthPx * zoom.coerceAtMost(2.2f)).roundToInt().coerceIn(320, 2200)
         // Quantize render width to 256 px buckets so smooth pinch zooming does not spam PdfRenderer.
         val renderBucketWidthPx = (((rawRenderWidth + 127) / 256) * 256).coerceIn(320, 2200)
@@ -159,17 +167,16 @@ fun PdfPageViewer(
             verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = zoom
-                    scaleY = zoom
-                    translationX = panX
-                },
+                .scrollable(sideways, Orientation.Horizontal, enabled = toolMode == PdfToolMode.VIEW && zoom > 1.01f),
         ) {
             itemsIndexed(
                 items = pages,
                 key = { index, info -> "$index-${info.widthPt}-${info.heightPt}" },
             ) { pageIndex, pageInfo ->
                 val pageAnnotations = pendingAnnotations.filter { it.pageIndex == pageIndex }
+                val cardWidth = (maxWidth - 20.dp) * zoom
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                Box(Modifier.wrapContentWidth(Alignment.CenterHorizontally, unbounded = true).offset { IntOffset(panX.roundToInt(), 0) }.width(cardWidth)) {
                 PdfPageCard(
                     pageIndex = pageIndex,
                     pageInfo = pageInfo,
@@ -183,7 +190,10 @@ fun PdfPageViewer(
                     isDarkCanvas = isDarkCanvas,
                     onDoubleTap = {
                         val next = if (currentZoom > 1.2f) 1f else 2f
+                        val middle = Offset(viewWidth / 2, listState.layoutInfo.viewportSize.height / 2f)
+                        val a = ZoomAnchor.at(listState, middle, currentZoom, panX, viewWidth)
                         onZoomChange(next)
+                        panX = a.place(listState, middle, next, viewWidth)
                     },
                     onHighlightAdded = { rect -> onHighlightAdded(pageIndex, rect) },
                     onInkStrokeAdded = { pts -> onInkStrokeAdded(pageIndex, pts) },
@@ -194,9 +204,40 @@ fun PdfPageViewer(
                     onChangeStart = onChangeStart,
                     onChange = onChange,
                 )
+                }
+                }
             }
         }
     }
+}
+
+/** The spot of the document under the fingers: a page, how far down it, and how far from the middle. */
+private class ZoomAnchor(val zoom: Float, private val page: Int, private val down: Float, private val tall: Float, private val aside: Float) {
+    /** Scrolls so that the spot lies at [to] again, and returns the sideways shift that belongs to it. */
+    fun place(list: LazyListState, to: Offset, next: Float, width: Float): Float {
+        val top = to.y - list.layoutInfo.beforeContentPadding - down * tall * next / zoom
+        list.requestScrollToItem(page, -top.roundToInt())
+        val most = (next - 1f) * width / 2
+        return (to.x - width / 2 - aside * next / zoom).coerceIn(-most, most)
+    }
+
+    companion object {
+        fun at(list: LazyListState, at: Offset, zoom: Float, pan: Float, width: Float): ZoomAnchor {
+            val info = list.layoutInfo
+            val y = at.y - info.beforeContentPadding
+            val item = info.visibleItemsInfo.lastOrNull { it.offset <= y } ?: info.visibleItemsInfo.firstOrNull() ?: return ZoomAnchor(zoom, 0, 0f, 1f, 0f)
+            return ZoomAnchor(zoom, item.index, (y - item.offset) / item.size.coerceAtLeast(1), item.size.toFloat(), at.x - width / 2 - pan)
+        }
+    }
+}
+
+/** Like detectDragGestures, but starts where the finger came down and not where it was recognised as a drag. */
+private suspend fun PointerInputScope.dragsFromTouch(onStart: (Offset) -> Unit, onMove: (Offset) -> Unit, onEnd: () -> Unit, onCancel: () -> Unit) = awaitEachGesture {
+    val down = awaitFirstDown()
+    val first = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: return@awaitEachGesture
+    onStart(down.position)
+    onMove(first.position)
+    if (drag(first.id) { onMove(it.position); it.consume() }) onEnd() else onCancel()
 }
 
 @Composable
@@ -304,17 +345,14 @@ private fun PdfPageCard(
                             }
                             objectGestures { host }
                         }
-                        PdfToolMode.HIGHLIGHT -> detectDragGestures(
-                            onDragStart = { offset ->
+                        PdfToolMode.HIGHLIGHT -> dragsFromTouch(
+                            onStart = { offset ->
                                 val pt = offset.toNorm(pageSize)
                                 draftRectStart = pt
                                 draftRectEnd = pt
                             },
-                            onDrag = { change, _ ->
-                                change.consume()
-                                draftRectEnd = change.position.toNorm(pageSize)
-                            },
-                            onDragEnd = {
+                            onMove = { at -> draftRectEnd = at.toNorm(pageSize) },
+                            onEnd = {
                                 val s = draftRectStart
                                 val e = draftRectEnd
                                 if (s != null && e != null) {
@@ -323,26 +361,23 @@ private fun PdfPageCard(
                                 draftRectStart = null
                                 draftRectEnd = null
                             },
-                            onDragCancel = {
+                            onCancel = {
                                 draftRectStart = null
                                 draftRectEnd = null
                             },
                         )
-                        PdfToolMode.DRAW -> detectDragGestures(
-                            onDragStart = { offset ->
+                        PdfToolMode.DRAW -> dragsFromTouch(
+                            onStart = { offset ->
                                 draftStroke = listOf(offset.toNorm(pageSize))
                             },
-                            onDrag = { change, _ ->
-                                change.consume()
-                                draftStroke = draftStroke + change.position.toNorm(pageSize)
-                            },
-                            onDragEnd = {
+                            onMove = { at -> draftStroke = draftStroke + at.toNorm(pageSize) },
+                            onEnd = {
                                 if (draftStroke.size >= 2) {
                                     currentOnInkStrokeAdded(draftStroke)
                                 }
                                 draftStroke = emptyList()
                             },
-                            onDragCancel = { draftStroke = emptyList() },
+                            onCancel = { draftStroke = emptyList() },
                         )
                     }
                 },
@@ -368,6 +403,7 @@ private fun PdfPageCard(
                 else -> {
                     CircularProgressIndicator(
                         modifier = Modifier.align(Alignment.Center),
+                        color = PdfRed,
                         strokeWidth = 2.5.dp,
                     )
                 }
@@ -439,7 +475,9 @@ private fun PdfPageCard(
                 annotations.firstOrNull { it.id == selectedId }?.let { a ->
                     val live = livePose
                     val pose = (if (live != null && a is PdfAnnotationDraft.InkStroke) live else a.pose(size.width, size.height, pageInfo)) ?: return@let
-                    with(Grips) { drawGrips(pose, PdfRed, a.canTurn, a.canResize, if (live != null) liveSide else Grips.side(pose, size, density)) }
+                    // A note is a red box itself, so its frame keeps a little distance.
+                    val frame = if (a is PdfAnnotationDraft.TextNote) pose.copy(w = pose.w + 10.dp.toPx(), h = pose.h + 10.dp.toPx()) else pose
+                    with(Grips) { drawGrips(frame, PdfRed, a.canTurn, a.canResize, if (live != null) liveSide else Grips.side(pose, size, density)) }
                 }
 
                 // Live highlight rectangle preview

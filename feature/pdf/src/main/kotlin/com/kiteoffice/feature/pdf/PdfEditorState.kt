@@ -330,8 +330,11 @@ class PdfEditorController(
     // ---- Annotations -------------------------------------------------------------------------
 
     fun addHighlight(pageIndex: Int, rect: PdfNormalizedRect) {
-        val norm = rect.normalized()
-        if (norm.width < 0.01f || norm.height < 0.008f) return
+        var norm = rect.normalized()
+        if (norm.width < 0.01f) return
+        // A straight swipe marks the line it runs along.
+        val line = 14f / (pages.getOrNull(pageIndex)?.heightPt ?: 842f)
+        if (norm.height < line * .6f) { val y = (norm.top + norm.bottom) / 2; norm = PdfNormalizedRect(norm.left, y - line / 2, norm.right, y + line / 2).normalized() }
         remember()
         pendingAnnotations.add(
             PdfAnnotationDraft.Highlight(
@@ -475,7 +478,7 @@ class PdfEditorController(
         saveState = PdfSaveState.CLEAN
     }
 
-    fun saveAnnotations() {
+    fun saveAnnotations(onSaved: (() -> Unit)? = null) {
         if (pendingAnnotations.isEmpty()) return
         val snapshot = pendingAnnotations.toList()
         scope.launch {
@@ -485,7 +488,8 @@ class PdfEditorController(
                     PdfEngine.applyAnnotations(file, snapshot, password = activePassword)
                 }
                 pendingAnnotations.clear(); history.clear(); selectedAnnotationId = null
-                reloadAfterMutation("Saved ${snapshot.size} annotation(s).")
+                reloadAfterMutation("Markup saved in the PDF")
+                onSaved?.invoke()
             } catch (e: Exception) {
                 saveState = PdfSaveState.ERROR
                 showStatus(e.message ?: "Failed to save annotations.")
@@ -555,6 +559,11 @@ class PdfEditorController(
     }
 
     // ---- Text extraction reader --------------------------------------------------------------
+
+    /** The words of a page put back into whole lines, for reading out. */
+    suspend fun textOf(page: Int): String = withContext(Dispatchers.IO) {
+        runCatching { com.kiteoffice.engine.pdf.PdfParagraphs.rebuild(PdfEngine.extractText(file, page, activePassword)).joinToString("\n") }.getOrDefault("")
+    }
 
     fun openTextReader(pageIndex: Int = currentPageIndex) {
         if (pages.isEmpty()) return

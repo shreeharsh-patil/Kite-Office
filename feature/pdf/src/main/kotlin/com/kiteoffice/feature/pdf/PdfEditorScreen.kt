@@ -1,5 +1,9 @@
 package com.kiteoffice.feature.pdf
 
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import com.kiteoffice.core.design.ReadAloud
+import androidx.compose.material3.AlertDialog
+import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.rounded.DeleteOutline
 import com.kiteoffice.core.design.onTone
 import com.kiteoffice.core.design.Ink
@@ -290,6 +294,57 @@ fun PdfEditorScreen(
         controller.dismissStatus()
     }
 
+    val reader = remember { ReadAloud(context) }
+    DisposableEffect(reader) { onDispose { reader.close() } }
+    val readAloud: () -> Unit = {
+        if (reader.speaking) reader.stop() else scope.launch {
+            var page = controller.currentPageIndex; var said = false
+            while (page < controller.pages.size) {
+                val text = controller.textOf(page)
+                if (text.isNotBlank()) {
+                    if (said) listState.animateScrollToItem(page)
+                    said = true
+                    when (reader.say(text)) {
+                        ReadAloud.End.FINISHED -> Unit
+                        ReadAloud.End.STOPPED -> return@launch
+                        ReadAloud.End.NO_VOICE -> { controller.showStatus("No reading voice is set up on this phone"); return@launch }
+                    }
+                }
+                page++
+            }
+            if (!said) controller.showStatus("There is no text to read from here on. Scanned pages can be made searchable in Tools.")
+        }
+    }
+    var askToSave by remember { mutableStateOf(false) }
+    val leave: () -> Unit = { if (controller.pendingAnnotations.isNotEmpty()) askToSave = true else onBack() }
+    // Back closes what is open before it leaves the PDF.
+    BackHandler {
+        when {
+            controller.showFileTabsOverlay -> controller.showFileTabsOverlay = false
+            controller.showQuickDrawer -> controller.showQuickDrawer = false
+            controller.showToolsPanel -> controller.showToolsPanel = false
+            controller.showSearchBar -> { controller.showSearchBar = false; keyboardController?.hide() }
+            controller.selectedAnnotationId != null -> controller.selectedAnnotationId = null
+            controller.toolMode != PdfToolMode.VIEW -> controller.toolMode = PdfToolMode.VIEW
+            zoom > 1.05f -> zoom = 1f
+            else -> leave()
+        }
+    }
+    if (askToSave) {
+        AlertDialog(
+            onDismissRequest = { askToSave = false },
+            title = { Text("Save your markup?") },
+            text = { Text("Your highlights, notes, drawings and signatures are not in the PDF yet.") },
+            confirmButton = { TextButton(onClick = { askToSave = false; controller.saveAnnotations(onSaved = onBack) }) { Text("Save", fontWeight = FontWeight.Bold) } },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { askToSave = false; onBack() }) { Text("Discard", color = MaterialTheme.colorScheme.error) }
+                    TextButton(onClick = { askToSave = false }) { Text("Stay") }
+                }
+            },
+        )
+    }
+
     val pageCount = controller.pages.size
     val canUnlockPermanent = controller.isEncryptedDocument && !controller.activePassword.isNullOrEmpty()
     val subtitle = buildString {
@@ -321,7 +376,7 @@ fun PdfEditorScreen(
                 overflowExpanded = showOverflowMenu,
                 canRotateAndOrganize = documentReady && pageCount > 0,
                 canUnlockPermanent = canUnlockPermanent,
-                onBack = onBack,
+                onBack = leave,
                 onSearchClick = {
                     if (isExpanded) {
                         if (controller.activeSideTab == PdfSideTab.SEARCH && controller.showSearchBar) {
@@ -394,6 +449,8 @@ fun PdfEditorScreen(
                     showOverflowMenu = false
                     launchImagesToPdf()
                 },
+                onReadAloud = { showOverflowMenu = false; readAloud() },
+                reading = reader.speaking,
                 onExtractText = {
                     showOverflowMenu = false
                     controller.openTextReader(controller.currentPageIndex)
@@ -528,6 +585,10 @@ fun PdfEditorScreen(
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                                 )
                             }
+                            if (reader.speaking) Surface(
+                                shape = RoundedCornerShape(50), color = PdfRed, contentColor = Color.White, shadowElevation = 4.dp,
+                                modifier = Modifier.clickable { reader.stop() },
+                            ) { Text("Stop reading", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)) }
                             if (zoom > 1.05f) {
                                 Surface(
                                     shape = RoundedCornerShape(50),
@@ -853,7 +914,7 @@ fun PdfEditorScreen(
             } else {
                 null
             },
-            alternateLabel = "Extract Text (.txt)",
+            alternateLabel = "Text only",
             onPrint = if (pageCount > 0) {
                 {
                     controller.showShareSheet = false
@@ -1080,6 +1141,8 @@ private fun PdfTopBar(
     onUnlock: () -> Unit,
     onPdfToImages: () -> Unit,
     onImagesToPdf: () -> Unit,
+    onReadAloud: () -> Unit,
+    reading: Boolean,
     onExtractText: () -> Unit,
     onPrint: () -> Unit,
     onDocumentInfo: () -> Unit,
@@ -1180,10 +1243,10 @@ private fun PdfTopBar(
                         expanded = overflowExpanded,
                         onDismissRequest = onDismissOverflow,
                     ) {
-                        OverflowMenuItem("File & View Menu", Icons.Rounded.Tune, enabled = canRotateAndOrganize, onClick = onOpenQuickDrawer)
+                        OverflowMenuItem("File and view", Icons.Rounded.Tune, enabled = canRotateAndOrganize, onClick = onOpenQuickDrawer)
                         HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                        OverflowMenuItem("Rotate +90°", Icons.AutoMirrored.Rounded.RotateRight, enabled = canRotateAndOrganize, onClick = onRotateCw)
-                        OverflowMenuItem("Rotate -90°", Icons.AutoMirrored.Rounded.RotateLeft, enabled = canRotateAndOrganize, onClick = onRotateCcw)
+                        OverflowMenuItem("Rotate right", Icons.AutoMirrored.Rounded.RotateRight, enabled = canRotateAndOrganize, onClick = onRotateCw)
+                        OverflowMenuItem("Rotate left", Icons.AutoMirrored.Rounded.RotateLeft, enabled = canRotateAndOrganize, onClick = onRotateCcw)
                         OverflowMenuItem("Pages", Icons.Rounded.Layers, enabled = canRotateAndOrganize, onClick = onOpenPages)
                         OverflowMenuItem("Extract", Icons.Rounded.ContentCut, enabled = canRotateAndOrganize, onClick = onExtract)
                         OverflowMenuItem("Split", Icons.AutoMirrored.Rounded.CallSplit, enabled = canRotateAndOrganize, onClick = onSplit)
@@ -1192,13 +1255,14 @@ private fun PdfTopBar(
                         OverflowMenuItem("Protect", Icons.Rounded.Lock, enabled = canRotateAndOrganize, onClick = onProtect)
                         OverflowMenuItem("Unlock", Icons.Rounded.LockOpen, enabled = canUnlockPermanent, onClick = onUnlock)
                         HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                        OverflowMenuItem("PDF → Images", Icons.Rounded.Image, enabled = canRotateAndOrganize, onClick = onPdfToImages)
-                        OverflowMenuItem("Images → PDF", Icons.Rounded.AddPhotoAlternate, enabled = true, onClick = onImagesToPdf)
-                        OverflowMenuItem("Extract Text", Icons.AutoMirrored.Rounded.TextSnippet, enabled = canRotateAndOrganize, onClick = onExtractText)
+                        OverflowMenuItem("PDF to pictures", Icons.Rounded.Image, enabled = canRotateAndOrganize, onClick = onPdfToImages)
+                        OverflowMenuItem("Photos to PDF", Icons.Rounded.AddPhotoAlternate, enabled = true, onClick = onImagesToPdf)
+                        OverflowMenuItem(if (reading) "Stop reading" else "Read aloud", Icons.AutoMirrored.Rounded.VolumeUp, enabled = canRotateAndOrganize, onClick = onReadAloud)
+                        OverflowMenuItem("Copy text", Icons.AutoMirrored.Rounded.TextSnippet, enabled = canRotateAndOrganize, onClick = onExtractText)
                         OverflowMenuItem("Print", Icons.Rounded.Print, enabled = canRotateAndOrganize, onClick = onPrint)
                         HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                        OverflowMenuItem("Document Info", Icons.Rounded.Info, enabled = true, onClick = onDocumentInfo)
-                        OverflowMenuItem("Jump to Page", Icons.Rounded.FindInPage, enabled = canRotateAndOrganize, onClick = onJumpToPage)
+                        OverflowMenuItem("Details", Icons.Rounded.Info, enabled = true, onClick = onDocumentInfo)
+                        OverflowMenuItem("Go to page", Icons.Rounded.FindInPage, enabled = canRotateAndOrganize, onClick = onJumpToPage)
                     }
                 }
             }
@@ -1269,19 +1333,19 @@ private fun PdfQuickDrawer(
                         )
                         EditorSheetMenuRow(
                             icon = Icons.Rounded.Share,
-                            label = "Share as Options",
+                            label = "Share",
                             onClick = onShareOptions,
                         )
                         EditorSheetMenuRow(
                             icon = Icons.Rounded.Image,
-                            label = "Export Images",
+                            label = "Save as pictures",
                             onClick = onExportImages,
                             enabled = pageCount > 0,
                             trailingText = if (pageCount > 1) "PNG / ZIP" else "PNG",
                         )
                         EditorSheetMenuRow(
                             icon = Icons.Rounded.ContentCut,
-                            label = "Extract Pages",
+                            label = "Extract pages",
                             onClick = onExtractPages,
                             enabled = pageCount > 0,
                         )
@@ -1293,7 +1357,7 @@ private fun PdfQuickDrawer(
                         )
                         EditorSheetMenuRow(
                             icon = Icons.Rounded.Lock,
-                            label = "Document Encryption",
+                            label = "Password",
                             onClick = { onToggleEncryption(!controller.isEncryptedDocument) },
                             trailingContent = {
                                 Row(
@@ -1328,7 +1392,7 @@ private fun PdfQuickDrawer(
                         )
                         EditorSheetMenuRow(
                             icon = Icons.Rounded.Info,
-                            label = "File Info",
+                            label = "Details",
                             onClick = onFileInfo,
                             trailingText = if (pageCount > 0) "$pageCount p." else null,
                         )
@@ -1336,19 +1400,19 @@ private fun PdfQuickDrawer(
                     PdfDrawerTab.VIEW -> {
                         EditorSheetMenuRow(
                             icon = Icons.Rounded.GridView,
-                            label = "Page Grid / Organize",
+                            label = "Arrange pages",
                             onClick = onOpenPagesGrid,
                             enabled = pageCount > 0,
                         )
                         EditorSheetMenuRow(
                             icon = Icons.AutoMirrored.Rounded.TextSnippet,
-                            label = "Extract Text",
+                            label = "Copy text",
                             onClick = onExtractText,
                             enabled = pageCount > 0,
                         )
                         EditorSheetMenuRow(
                             icon = Icons.Rounded.FindInPage,
-                            label = "Jump to Page",
+                            label = "Go to page",
                             onClick = onJumpToPage,
                             enabled = pageCount > 0,
                             trailingText = if (pageCount > 0) "${controller.currentPageIndex + 1} / $pageCount" else null,
@@ -1598,7 +1662,7 @@ private fun PdfToolsPanel(
                             )
                             EditorToolToggle(
                                 icon = Icons.Rounded.Gesture,
-                                label = "New Sign",
+                                label = "New signature",
                                 selected = false,
                                 onClick = { controller.showSignatureDialog = true },
                                 accentColor = PdfRed,
@@ -1660,7 +1724,7 @@ private fun PdfToolsPanel(
                             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            KiteChip("Reorder & Organize", onClick = onOpenPagesSheet)
+                            KiteChip("Arrange pages", onClick = onOpenPagesSheet)
                             KiteChip("Jump", onClick = { controller.showJumpDialog = true })
                             KiteChip("Extract", onClick = { controller.showExtractDialog = true })
                             KiteChip("Split", onClick = { controller.showSplitDialog = true })
@@ -1693,7 +1757,7 @@ private fun PdfToolsPanel(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             KiteButton(
-                                text = if (isExpanded) "Open Form Panel" else "Fill Form Fields",
+                                text = if (isExpanded) "Open form panel" else "Fill form fields",
                                 onClick = onOpenFormsSheet,
                                 icon = Icons.Rounded.DynamicForm,
                                 container = PdfRed,
@@ -1701,7 +1765,7 @@ private fun PdfToolsPanel(
                                 compact = true,
                             )
                             KiteChip("Reload", onClick = { controller.loadForms() })
-                            KiteChip("Place Signature", onClick = {
+                            KiteChip("Place signature", onClick = {
                                 if (controller.savedSignaturePng == null) controller.showSignatureDialog = true
                                 else controller.toolMode = PdfToolMode.SIGNATURE
                             })
