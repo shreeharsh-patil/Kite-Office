@@ -1,5 +1,7 @@
 package com.kiteoffice.feature.home
 
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -61,6 +63,9 @@ internal class PhoneActions(
     val onShare: (PhoneFile) -> Unit,
     val onSaveBack: (PhoneFile, DocumentEntity) -> Unit,
     val onDetails: (PhoneFile) -> Unit,
+    val onRename: (PhoneFile) -> Unit,
+    val onDelete: (PhoneFile) -> Unit,
+    val onTool: (LibraryItem.OnPhone, String) -> Unit,
 )
 
 internal val LibraryFilters = listOf(FileFilter.ALL, FileFilter.PDF, FileFilter.WORD, FileFilter.SHEET, FileFilter.SLIDES, FileFilter.TXT)
@@ -121,7 +126,7 @@ internal fun LazyListScope.libraryItems(
                     selectionMode = false,
                     hasDraft = entry.doc.fileName in drafts,
                     onClick = { onOpenDocument(entry.doc) },
-                    onLongClick = { docActions.onInfo(entry.doc) },
+                    onLongClick = null,
                     actions = docActions,
                 )
                 is LibraryItem.OnPhone -> PhoneFileRow(entry, phoneActions)
@@ -131,13 +136,14 @@ internal fun LazyListScope.libraryItems(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PhoneFileRow(item: LibraryItem.OnPhone, actions: PhoneActions) {
     val cs = MaterialTheme.colorScheme
     val file = item.file
     var menu by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().clickable { if (file.canOpen) actions.onOpen(file) else actions.onOpenElsewhere(file) }.padding(start = 14.dp, end = 4.dp, top = 11.dp, bottom = 11.dp),
+        Modifier.fillMaxWidth().combinedClickable(onLongClick = { menu = true }) { if (file.canOpen) actions.onOpen(file) else actions.onOpenElsewhere(file) }.padding(start = 14.dp, end = 4.dp, top = 11.dp, bottom = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         KiteFileTile(file.extension, size = 38.dp)
@@ -152,20 +158,9 @@ private fun PhoneFileRow(item: LibraryItem.OnPhone, actions: PhoneActions) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Box {
-            KiteIconButton(Icons.Rounded.MoreVert, "Options for ${file.title}", { menu = true })
-            DropdownMenu(menu, { menu = false }, containerColor = hubDropdownBg(), shape = RoundedCornerShape(18.dp)) {
-                @Composable
-                fun entry(label: String, run: () -> Unit) = DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; run() })
-                if (file.canOpen) entry("Open") { actions.onOpen(file) }
-                val copy = item.copy
-                if (item.edited && copy != null && copy.extension.equals(file.extension, true)) entry("Save over the original") { actions.onSaveBack(file, copy) }
-                entry("Share") { actions.onShare(file) }
-                entry("Open in another app") { actions.onOpenElsewhere(file) }
-                entry("Details") { actions.onDetails(file) }
-            }
-        }
+        KiteIconButton(Icons.Rounded.MoreVert, "Options for ${file.title}", { menu = true })
     }
+    if (menu) PhoneFileSheet(item, actions) { menu = false }
 }
 
 internal data class LibraryPlace(val title: String, val filter: FileFilter = FileFilter.ALL, val folderPath: String? = null)

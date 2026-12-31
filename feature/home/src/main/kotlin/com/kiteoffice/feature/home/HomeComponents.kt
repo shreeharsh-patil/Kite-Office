@@ -274,7 +274,7 @@ internal fun RecentFilterDropdown(
             HorizontalDivider(thickness = 0.5.dp, color = hubHairline())
             DropdownMenuItem(
                 text = {
-                    Text("Clear Filter", fontFamily = Manrope, fontSize = 14.sp, color = cs.onSurfaceVariant)
+                    Text("Clear filter", fontFamily = Manrope, fontSize = 14.sp, color = cs.onSurfaceVariant)
                 },
                 onClick = { onFilterChange(FileFilter.ALL); onDismiss() },
             )
@@ -292,7 +292,8 @@ internal fun CompactDocRow(
     selectionMode: Boolean,
     hasDraft: Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    /** Null opens the action sheet. */
+    onLongClick: (() -> Unit)?,
     actions: DocActions,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -302,7 +303,7 @@ internal fun CompactDocRow(
         modifier = Modifier
             .fillMaxWidth()
             .background(if (selected) cs.surfaceVariant else Color.Transparent)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick ?: { menuOpen = true })
             .padding(start = 14.dp, end = 4.dp, top = 11.dp, bottom = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -483,43 +484,8 @@ internal fun CompactDocGridCard(
 }
 
 @Composable
-private fun DocumentOverflowMenu(
-    doc: DocumentEntity,
-    expanded: Boolean,
-    onDismiss: () -> Unit,
-    actions: DocActions,
-) {
-    DropdownMenu(
-        expanded = expanded,
-        onDismissRequest = onDismiss,
-        containerColor = hubDropdownBg(),
-    ) {
-        DropdownMenuItem(text = { Text("Open") }, leadingIcon = { Icon(Icons.Rounded.FileOpen, null) }, onClick = { onDismiss(); actions.onOpen(doc) })
-        DropdownMenuItem(
-            text = { Text(if (doc.favorite) "Unstar" else "Star") },
-            leadingIcon = {
-                Icon(
-                    if (doc.favorite) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                    null,
-                    tint = if (doc.favorite) StarGold else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            },
-            onClick = { onDismiss(); actions.onFavorite(doc) },
-        )
-        DropdownMenuItem(text = { Text(if (doc.pinned) "Unpin" else "Pin to top") }, leadingIcon = { Icon(Icons.Rounded.PushPin, null) }, onClick = { onDismiss(); actions.onPin(doc) })
-        DropdownMenuItem(text = { Text("Rename") }, leadingIcon = { Icon(Icons.Rounded.DriveFileRenameOutline, null) }, onClick = { onDismiss(); actions.onRename(doc) })
-        DropdownMenuItem(text = { Text("Duplicate") }, leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) }, onClick = { onDismiss(); actions.onCopy(doc) })
-        DropdownMenuItem(text = { Text("Move to folder") }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.DriveFileMove, null) }, onClick = { onDismiss(); actions.onMove(doc) })
-        DropdownMenuItem(text = { Text("Share") }, leadingIcon = { Icon(Icons.Rounded.Share, null) }, onClick = { onDismiss(); actions.onShare(doc) })
-        DropdownMenuItem(text = { Text("Export copy…") }, leadingIcon = { Icon(Icons.Rounded.Download, null) }, onClick = { onDismiss(); actions.onExport(doc) })
-        DropdownMenuItem(text = { Text("Details") }, leadingIcon = { Icon(Icons.Rounded.Info, null) }, onClick = { onDismiss(); actions.onInfo(doc) })
-        HorizontalDivider(color = hubHairline())
-        DropdownMenuItem(
-            text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
-            leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) },
-            onClick = { onDismiss(); actions.onDelete(doc) },
-        )
-    }
+private fun DocumentOverflowMenu(doc: DocumentEntity, expanded: Boolean, onDismiss: () -> Unit, actions: DocActions) {
+    if (expanded) DocumentSheet(doc, actions, onDismiss)
 }
 
 @Composable
@@ -1015,6 +981,7 @@ internal fun SinglePdfToolDialog(
     onPageNumbers: (DocumentEntity, PageNumberPosition, Int, Boolean, String?) -> Unit,
     onCompress: (DocumentEntity, Boolean, String?) -> Unit,
     onToWord: (DocumentEntity, String?) -> Unit,
+    onToExcel: (DocumentEntity, String?) -> Unit,
     onSearchable: (DocumentEntity, String?) -> Unit,
 ) {
     var find by remember { mutableStateOf("") }
@@ -1132,6 +1099,9 @@ internal fun SinglePdfToolDialog(
                         PdfToolKind.SEARCHABLE -> {
                             Text("Reads the words on scanned pages so you can search, select and copy them. The pages look the same. Works for English and other languages in the Latin alphabet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                        PdfToolKind.TO_EXCEL -> {
+                            Text("Reads the rows and columns of tables and puts them into cells. Amounts become numbers you can add up. Scanned pages are read with text recognition, so check those figures.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         PdfToolKind.TO_WORD -> {
                             Text("Creates a Word document from the text. Scanned pages are read with text recognition. Pictures, tables and exact layout are not carried over.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -1167,6 +1137,7 @@ internal fun SinglePdfToolDialog(
                 PdfToolKind.PAGE_NUMBERS -> "Add numbers"
                 PdfToolKind.COMPRESS -> "Make smaller"
                 PdfToolKind.TO_WORD -> "Create document"
+                PdfToolKind.TO_EXCEL -> "Create workbook"
                 PdfToolKind.SEARCHABLE -> "Recognise text"
                 else -> "Run"
             }
@@ -1186,6 +1157,7 @@ internal fun SinglePdfToolDialog(
                         PdfToolKind.COMPRESS -> onCompress(doc, smallest, password.takeIf { it.isNotEmpty() })
                         PdfToolKind.SEARCHABLE -> onSearchable(doc, password.takeIf { it.isNotEmpty() })
                         PdfToolKind.TO_WORD -> onToWord(doc, password.takeIf { it.isNotEmpty() })
+                        PdfToolKind.TO_EXCEL -> onToExcel(doc, password.takeIf { it.isNotEmpty() })
                         else -> Unit
                     }
                 }
@@ -1193,111 +1165,6 @@ internal fun SinglePdfToolDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
-}
-
-// ---- Local AI (On-device LocalAssistant) Sheet ---------------------------------------------
-
-@Composable
-internal fun LocalAssistantSheetContent(
-    documents: List<DocumentEntity>,
-    busy: Boolean,
-    result: LocalAssistantResult?,
-    onRunOnDoc: (DocumentEntity, LocalAssistantAction) -> Unit,
-    onRunOnText: (String, LocalAssistantAction) -> Unit,
-    onCopyResult: (String) -> Unit,
-    onShareResult: (String) -> Unit,
-    onSaveAsNote: (LocalAssistantResult) -> Unit,
-    onClearResult: () -> Unit,
-) {
-    val cs = MaterialTheme.colorScheme
-    val eligibleDocs = remember(documents) {
-        documents.filter { it.kind == DocumentKind.WORD.name || it.kind == DocumentKind.PDF.name }
-    }
-    var usePaste by remember { mutableStateOf(eligibleDocs.isEmpty()) }
-    var selectedDoc by remember(eligibleDocs) { mutableStateOf(eligibleDocs.firstOrNull()) }
-    var pastedText by remember { mutableStateOf("") }
-    var action by remember { mutableStateOf(LocalAssistantAction.SUMMARIZE) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .navigationBarsPadding()
-            .imePadding()
-            .padding(horizontal = 20.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            KiteGlyphTile(KiteGlyphKind.LOCAL_AI, size = 40.dp)
-            Column(Modifier.weight(1f)) {
-                Text("Summarise text", style = MaterialTheme.typography.headlineMedium, color = cs.onSurface)
-                Text("Picks out key sentences on this phone. It does not write new text.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-            }
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            KiteChip("From document", selected = !usePaste, onClick = { usePaste = false })
-            KiteChip("Paste text", selected = usePaste, onClick = { usePaste = true })
-        }
-
-        if (usePaste) {
-            OutlinedTextField(value = pastedText, onValueChange = { pastedText = it }, label = { Text("Paste your text") }, minLines = 3, maxLines = 6, modifier = Modifier.fillMaxWidth())
-        } else if (eligibleDocs.isEmpty()) {
-            Text("There are no documents or PDFs yet. You can paste text instead.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-        } else {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                eligibleDocs.take(12).forEach { doc ->
-                    val active = doc.id == selectedDoc?.id
-                    Surface(
-                        onClick = { selectedDoc = doc },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (active) MaterialTheme.colorScheme.surfaceVariant else hubElevated(),
-                        border = BorderStroke(if (active) 1.dp else 0.5.dp, if (active) KiteAction else hubHairline()),
-                    ) {
-                        Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            KiteFileTile(doc.extension, size = 22.dp)
-                            Text(doc.displayName, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-            }
-        }
-
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LocalAssistantAction.entries.forEach { candidate ->
-                KiteChip(candidate.label, selected = action == candidate, onClick = { action = candidate })
-            }
-        }
-
-        KiteButton(
-            text = if (busy) "Working…" else "Get ${action.label.lowercase()}",
-            onClick = {
-                if (usePaste) onRunOnText(pastedText, action) else selectedDoc?.let { onRunOnDoc(it, action) }
-            },
-            enabled = !busy && (if (usePaste) pastedText.isNotBlank() else selectedDoc != null),
-            container = KiteAction,
-            content = Color.White,
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        if (result != null) {
-            Surface(shape = RoundedCornerShape(16.dp), color = hubElevated(), border = BorderStroke(1.dp, hubHairline()), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("${result.action.label} · ${result.wordCount} words", style = MaterialTheme.typography.labelMedium, color = KiteAction)
-                        IconButton(onClick = onClearResult, modifier = Modifier.size(28.dp)) { Icon(Icons.Rounded.Close, "Clear result", modifier = Modifier.size(16.dp)) }
-                    }
-                    SelectionContainer { Text(result.text, style = MaterialTheme.typography.bodySmall, color = cs.onSurface) }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        KiteButton("Copy", onClick = { onCopyResult(result.text) }, icon = Icons.Rounded.ContentCopy, compact = true, modifier = Modifier.weight(1f))
-                        KiteButton("Share", onClick = { onShareResult(result.text) }, icon = Icons.Rounded.Share, compact = true, modifier = Modifier.weight(1f))
-                    }
-                    KiteButton("Save as a note", onClick = { onSaveAsNote(result) }, icon = Icons.Rounded.Add, container = KiteAction, content = Color.White, compact = true, modifier = Modifier.fillMaxWidth())
-                }
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-    }
 }
 
 // ---- Standard File Management & Info Dialogs -----------------------------------------------

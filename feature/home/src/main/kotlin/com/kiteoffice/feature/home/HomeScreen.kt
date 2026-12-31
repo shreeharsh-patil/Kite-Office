@@ -1,5 +1,7 @@
 package com.kiteoffice.feature.home
 
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SnackbarDuration
 import com.kiteoffice.engine.pdf.ScanLook
 import com.kiteoffice.core.document.MimeTypes
 import com.kiteoffice.core.common.TextFormats
@@ -127,7 +129,6 @@ fun HomeScreen(
 
     var showCreateSheet by remember { mutableStateOf(false) }
     var showCreateDialog by remember { mutableStateOf<Pair<DocumentKind, String?>?>(null) }
-    var showLocalAiSheet by remember { mutableStateOf(false) }
     var showDocConverterDialog by remember { mutableStateOf(false) }
     var showPdfInsightsDialog by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
@@ -180,28 +181,12 @@ fun HomeScreen(
         }
     }
 
-    // Scanning: Google's document scanner when the phone has it, otherwise the plain camera app.
-    var pendingScan by rememberSaveable { mutableStateOf<String?>(null) }
-    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
-        val target = pendingScan
-        pendingScan = null
-        if (taken && target != null) viewModel.addScans(listOf(Uri.parse(target)), ScanLook.CLEAN)
-    }
-    val plainCamera: () -> Unit = {
-        val target = viewModel.newScanTarget()
-        if (target == null) {
-            Toast.makeText(context, "Could not prepare the camera", Toast.LENGTH_SHORT).show()
-        } else {
-            pendingScan = target.toString()
-            runCatching { cameraLauncher.launch(target) }.onFailure {
-                pendingScan = null
-                Toast.makeText(context, "This phone has no camera app", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-    val startScan = rememberDocumentScanner(onPages = { viewModel.addScans(it) }, onUnavailable = plainCamera)
+    // Scanning with Kite's own camera screen. A page chosen for retaking is replaced by the next picture.
+    var cameraOpen by rememberSaveable { mutableStateOf(false) }
+    var retaking by rememberSaveable { mutableStateOf<String?>(null) }
+    val startScan: () -> Unit = { retaking = null; cameraOpen = true }
     val scanPhotosLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
-        if (uris.isNotEmpty()) viewModel.addScans(uris)
+        if (uris.isNotEmpty()) { viewModel.addScans(uris, findPage = cameraOpen); cameraOpen = false }
     }
     val pickPhotos = { scanPhotosLauncher.launch("image/*") }
     pickPhotosRef = pickPhotos
@@ -223,7 +208,7 @@ fun HomeScreen(
     }
     val entries = remember(library, state.documents) { PhoneStorage.combine(library, state.documents) }
     // Tools list phone files next to Kite's own. A negative id marks a file that is read where it is.
-    val toolDocs = remember(entries) {
+    val allToolDocs = remember(entries) {
         entries.mapIndexedNotNull { i, e ->
             when (e) {
                 is LibraryItem.InKite -> e.doc
@@ -234,10 +219,28 @@ fun HomeScreen(
             }
         }
     }
+    // A tool started from a file's own menu begins with that file.
+    var toolFor by remember { mutableStateOf<String?>(null) }
+    val toolDocs = remember(allToolDocs, toolFor) { if (toolFor == null) allToolDocs else allToolDocs.sortedBy { it.fileName != toolFor } }
     val toolPdfs = remember(toolDocs) { toolDocs.filter { it.extension.equals("pdf", true) } }
     var place by remember { mutableStateOf<LibraryPlace?>(null) }
     var saveBack by remember { mutableStateOf<Pair<PhoneFile, DocumentEntity>?>(null) }
     var phoneDetails by remember { mutableStateOf<PhoneFile?>(null) }
+    var phoneRename by remember { mutableStateOf<PhoneFile?>(null) }
+    var phoneDelete by remember { mutableStateOf<PhoneFile?>(null) }
+    // Edits are made in Kite's copy. Coming back from an edited phone file, offer to update the original.
+    val scope = rememberCoroutineScope()
+    var offeredUpTo by rememberSaveable { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(entries) {
+        val item = entries.filterIsInstance<LibraryItem.OnPhone>().filter { it.edited && (it.copy?.modifiedAt ?: 0L) > offeredUpTo }.maxByOrNull { it.copy?.modifiedAt ?: 0L } ?: return@LaunchedEffect
+        val copy = item.copy ?: return@LaunchedEffect
+        if (!copy.extension.equals(item.file.extension, true)) return@LaunchedEffect
+        offeredUpTo = copy.modifiedAt
+        scope.launch {
+            val answer = snackbarHostState.showSnackbar("Your changes to ${item.file.title} are in Kite", actionLabel = "Update original", duration = SnackbarDuration.Long)
+            if (answer == SnackbarResult.ActionPerformed) saveBack = item.file to copy
+        }
+    }
     val sendPhoneFile: (PhoneFile, Boolean) -> Unit = { file, share ->
         runCatching {
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file.file())
@@ -248,21 +251,15 @@ fun HomeScreen(
             context.startActivity(Intent.createChooser(intent, if (share) "Share" else "Open with"))
         }.onFailure { Toast.makeText(context, "Could not hand over ${file.name}", Toast.LENGTH_SHORT).show() }
     }
-    val phoneActions = PhoneActions(
-        onOpen = { viewModel.openPhoneFile(it, onOpenDocument) },
-        onOpenElsewhere = { sendPhoneFile(it, false) },
-        onShare = { sendPhoneFile(it, true) },
-        onSaveBack = { file, copy -> saveBack = file to copy },
-        onDetails = { phoneDetails = it },
-    )
 
-    val runTool: (String) -> Unit = { key ->
+    val startTool: (String) -> Unit = { key ->
         when (key) {
             "camera" -> startScan()
             "scan", "phototext" -> pickPhotos()
             "searchable" -> activePdfTool = PdfToolKind.SEARCHABLE
             "toimages" -> activePdfTool = PdfToolKind.PDF_TO_IMAGES
             "towords" -> activePdfTool = PdfToolKind.TO_WORD
+            "toexcel" -> activePdfTool = PdfToolKind.TO_EXCEL
             "merge" -> activePdfTool = PdfToolKind.MERGE
             "split" -> activePdfTool = PdfToolKind.SPLIT
             "rotate" -> activePdfTool = PdfToolKind.ROTATE
@@ -274,12 +271,23 @@ fun HomeScreen(
             "protect" -> activePdfTool = PdfToolKind.PROTECT
             "unlock" -> activePdfTool = PdfToolKind.UNLOCK
             "convert" -> showDocConverterDialog = true
-            "ai" -> showLocalAiSheet = true
             "insight" -> { viewModel.consumePdfInsightResult(); showPdfInsightsDialog = true }
         }
     }
 
+    val runTool: (String) -> Unit = { key -> toolFor = null; startTool(key) }
+    val phoneActions = PhoneActions(
+        onOpen = { viewModel.openPhoneFile(it, onOpenDocument) },
+        onOpenElsewhere = { sendPhoneFile(it, false) },
+        onShare = { sendPhoneFile(it, true) },
+        onSaveBack = { file, copy -> saveBack = file to copy },
+        onDetails = { phoneDetails = it },
+        onRename = { phoneRename = it },
+        onDelete = { phoneDelete = it },
+        onTool = { item, key -> toolFor = item.copy?.fileName ?: item.file.path; startTool(key) },
+    )
     val actions = DocActions(
+        onTool = { doc, key -> toolFor = doc.fileName; startTool(key) },
         onOpen = onOpenDocument,
         onPin = viewModel::togglePinned,
         onFavorite = viewModel::toggleFavorite,
@@ -363,7 +371,6 @@ fun HomeScreen(
                         onOpenActivity = openActivity,
                         onOpenSettings = openSettings,
                         onQueryChange = viewModel::setQuery,
-                        onCreate = { kind, ext -> showCreateDialog = kind to ext },
                         onScan = startScan,
                         onSubTabChange = viewModel::setRecentSubTab,
                         onLayoutChange = viewModel::setRecentLayoutMode,
@@ -444,8 +451,22 @@ fun HomeScreen(
                 session = viewModel.scan,
                 onAddFromCamera = startScan,
                 onAddFromPhotos = pickPhotos,
+                onRetake = { retaking = it; cameraOpen = true },
                 onSave = { name, output -> viewModel.saveScan(name, output, onOpenDocument) },
                 onCopyText = { copyToClipboard("Scanned text", it) },
+            )
+        }
+
+        if (cameraOpen) {
+            ScanCamera(
+                pageCount = scanPages.size,
+                single = retaking != null,
+                newFile = viewModel.scan::newShot,
+                onPage = { shot -> viewModel.addShot(shot, retaking); if (retaking != null) { retaking = null; cameraOpen = false } },
+                onCard = { sides -> viewModel.addCard(sides); cameraOpen = false },
+                onPhotos = pickPhotos,
+                onDone = { retaking = null; cameraOpen = false },
+                onClose = { retaking = null; cameraOpen = false },
             )
         }
 
@@ -485,6 +506,17 @@ fun HomeScreen(
             dismissButton = { TextButton(onClick = { saveBack = null }) { Text("Cancel") } },
         )
     }
+    phoneRename?.let { file -> RenameDialog(file.title, file.extension, { phoneRename = null }) { name -> phoneRename = null; viewModel.renamePhoneFile(file, name) } }
+    phoneDelete?.let { file ->
+        AlertDialog(
+            onDismissRequest = { phoneDelete = null },
+            containerColor = hubDropdownBg(),
+            title = { Text("Delete ${file.name}?") },
+            text = { Text("The file is removed from ${file.folder} on this phone. This cannot be undone.") },
+            confirmButton = { TextButton(onClick = { phoneDelete = null; viewModel.deletePhoneFile(file) }) { Text("Delete", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold) } },
+            dismissButton = { TextButton(onClick = { phoneDelete = null }) { Text("Cancel") } },
+        )
+    }
     phoneDetails?.let { file ->
         AlertDialog(
             onDismissRequest = { phoneDetails = null },
@@ -493,34 +525,6 @@ fun HomeScreen(
             text = { Text("${TextFormats.bytes(file.sizeBytes)}\nChanged ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.modifiedAt))}\n\n${file.path}") },
             confirmButton = { TextButton(onClick = { phoneDetails = null }) { Text("Close") } },
         )
-    }
-
-    if (showLocalAiSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showLocalAiSheet = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = hubSurface(),
-        ) {
-            LocalAssistantSheetContent(
-                documents = toolDocs,
-                busy = state.assistantBusy,
-                result = state.assistantResult,
-                onRunOnDoc = viewModel::runLocalAssistantOnDocument,
-                onRunOnText = viewModel::runLocalAssistantOnText,
-                onCopyResult = { text -> copyToClipboard("Kite", text) },
-                onShareResult = { text ->
-                    runCatching {
-                        val intent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, text)
-                        }
-                        context.startActivity(Intent.createChooser(intent, "Share via"))
-                    }
-                },
-                onSaveAsNote = { res -> showLocalAiSheet = false; viewModel.saveAssistantResultAsNote(res, onOpenDocument) },
-                onClearResult = viewModel::consumeAssistantResult,
-            )
-        }
     }
 
     if (showSettingsSheet) {
@@ -595,6 +599,7 @@ fun HomeScreen(
         PdfToolKind.PAGE_NUMBERS,
         PdfToolKind.COMPRESS,
         PdfToolKind.TO_WORD,
+        PdfToolKind.TO_EXCEL,
         PdfToolKind.SEARCHABLE,
         -> SinglePdfToolDialog(
             tool = tool,
@@ -613,6 +618,7 @@ fun HomeScreen(
             onPageNumbers = viewModel::numberPdfPages,
             onCompress = viewModel::compressPdf,
             onToWord = viewModel::pdfToWord,
+            onToExcel = viewModel::pdfToExcel,
             onSearchable = viewModel::makeSearchable,
         )
 

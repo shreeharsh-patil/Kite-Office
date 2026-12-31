@@ -84,7 +84,7 @@ enum class PdfToolKind(val title: String, val subtitle: String) {
     MERGE("Merge PDFs", "Combine 2+ PDFs into one file"),
     SPLIT("Split PDF", "By page ranges or single pages"),
     ROTATE("Rotate PDF", "Turn pages 90°, 180°, or 270°"),
-    EXTRACT("Extract Pages", "Save chosen pages as a new PDF"),
+    EXTRACT("Extract pages", "Save chosen pages as a new PDF"),
     IMAGES_TO_PDF("Images to PDF", "Combine photos into one PDF"),
     PDF_TO_IMAGES("PDF to Images", "Export pages as PNG images"),
     PROTECT("Protect PDF", "Encrypt with AES-256 password"),
@@ -95,26 +95,13 @@ enum class PdfToolKind(val title: String, val subtitle: String) {
     COMPRESS("Make smaller", "Shrink the pictures inside a PDF"),
     SEARCHABLE("Make searchable", "Recognise the words in a scanned PDF"),
     TO_WORD("PDF to Word", "Turn the text into an editable document"),
+    TO_EXCEL("PDF to Excel", "Put tables into the cells of a workbook"),
 }
 
 enum class SplitMode(val label: String) {
     RANGES("Page ranges"),
     SINGLE_PAGES("Every page"),
 }
-
-enum class LocalAssistantAction(val label: String, val subtitle: String) {
-    SUMMARIZE("Summary", "The most telling sentences"),
-    KEY_POINTS("Key points", "Bullet takeaways"),
-    TIGHTEN("Tighten", "Trim filler & spacing"),
-    OUTLINE("Outline", "Markdown structure"),
-}
-
-data class LocalAssistantResult(
-    val action: LocalAssistantAction,
-    val sourceTitle: String,
-    val text: String,
-    val wordCount: Int,
-)
 
 data class PdfToolResult(
     val title: String,

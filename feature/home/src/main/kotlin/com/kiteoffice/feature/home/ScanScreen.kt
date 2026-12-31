@@ -1,14 +1,9 @@
 package com.kiteoffice.feature.home
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
+import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.Crop
 import android.graphics.BitmapFactory
-import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -76,12 +71,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
-import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
-import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.kiteoffice.core.design.KiteButton
 import com.kiteoffice.core.design.KiteIconButton
 import com.kiteoffice.core.design.KiteListGroup
@@ -96,45 +87,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private tailrec fun Context.activity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.activity()
-    else -> null
-}
-
-/**
- * Opens Google's document scanner, which finds page edges, crops, straightens and removes shadows on the phone.
- * If it is not available, [onUnavailable] runs so the plain camera can take over.
- */
-@Composable
-internal fun rememberDocumentScanner(onPages: (List<Uri>) -> Unit, onUnavailable: () -> Unit): () -> Unit {
-    val context = LocalContext.current
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val pages = GmsDocumentScanningResult.fromActivityResultIntent(result.data)?.pages.orEmpty().map { it.imageUri }
-            if (pages.isNotEmpty()) onPages(pages)
-        }
-    }
-    return remember(context) {
-        {
-            val activity = context.activity()
-            if (activity == null) onUnavailable() else {
-                val options = GmsDocumentScannerOptions.Builder()
-                    .setGalleryImportAllowed(true)
-                    .setPageLimit(50)
-                    .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
-                    .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
-                    .build()
-                runCatching {
-                    GmsDocumentScanning.getClient(options).getStartScanIntent(activity)
-                        .addOnSuccessListener { sender -> runCatching { launcher.launch(IntentSenderRequest.Builder(sender).build()) }.onFailure { onUnavailable() } }
-                        .addOnFailureListener { onUnavailable() }
-                }.onFailure { onUnavailable() }
-            }
-        }
-    }
-}
-
 internal enum class ScanOutput { SEARCHABLE_PDF, PICTURE_PDF, WORD, IMAGES }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -144,6 +96,7 @@ internal fun ScanScreen(
     session: ScanSession,
     onAddFromCamera: () -> Unit,
     onAddFromPhotos: () -> Unit,
+    onRetake: (String) -> Unit,
     onSave: (String, ScanOutput) -> Unit,
     onCopyText: (String) -> Unit,
 ) {
@@ -156,6 +109,7 @@ internal fun ScanScreen(
     var showLooks by remember { mutableStateOf(false) }
     var showSave by remember { mutableStateOf(false) }
     var showAdd by remember { mutableStateOf(false) }
+    var cropping by remember { mutableStateOf<String?>(null) }
     val current = pages.getOrNull(pager.currentPage.coerceIn(0, (pages.size - 1).coerceAtLeast(0))) ?: return
 
     var known by remember { mutableStateOf(pages.size) }
@@ -218,8 +172,10 @@ internal fun ScanScreen(
         Surface(color = cs.surface, shape = RoundedCornerShape(26.dp), border = BorderStroke(1.dp, cs.outlineVariant), modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 10.dp).fillMaxWidth()) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 8.dp)) {
                 ScanAction(Icons.Outlined.AddAPhoto, "Add") { showAdd = true }
+                ScanAction(Icons.Outlined.Crop, "Crop") { cropping = current.id }
                 ScanAction(Icons.Outlined.Tune, "Look") { showLooks = true }
                 ScanAction(Icons.Outlined.RotateRight, "Rotate") { session.rotate(current.id) }
+                ScanAction(Icons.Outlined.CameraAlt, "Retake") { onRetake(current.id) }
                 ScanAction(Icons.Outlined.TextFields, "Text", enabled = !current.reading) { showText = true }
                 ScanAction(Icons.Rounded.ChevronLeft, "Earlier", enabled = pager.currentPage > 0) {
                     session.move(current.id, -1); scope.launch { pager.animateScrollToPage(pager.currentPage - 1) }
@@ -231,6 +187,8 @@ internal fun ScanScreen(
             }
         }
     }
+
+    pages.firstOrNull { it.id == cropping }?.let { page -> ScanCrop(page, onCancel = { cropping = null }, onUse = { session.setCorners(page.id, it); cropping = null }) }
 
     if (confirmDiscard) {
         AlertDialog(

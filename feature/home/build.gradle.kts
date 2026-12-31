@@ -17,7 +17,10 @@ android {
 }
 
 dependencies {
-    implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
+    implementation("androidx.camera:camera-core:1.5.3")
+    implementation("androidx.camera:camera-camera2:1.5.3")
+    implementation("androidx.camera:camera-lifecycle:1.5.3")
+    implementation("androidx.camera:camera-view:1.5.3")
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation(project(":core:common"))
     implementation(project(":core:design"))

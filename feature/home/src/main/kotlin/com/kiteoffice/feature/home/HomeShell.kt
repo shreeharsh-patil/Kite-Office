@@ -1,6 +1,6 @@
 package com.kiteoffice.feature.home
 
-import androidx.compose.material.icons.outlined.Summarize
+import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ManageSearch
 import androidx.compose.material3.LinearProgressIndicator
@@ -157,7 +157,6 @@ internal fun RecentTabContent(
     onOpenActivity: () -> Unit,
     onOpenSettings: () -> Unit,
     onQueryChange: (String) -> Unit,
-    onCreate: (DocumentKind, String) -> Unit,
     onScan: () -> Unit,
     onSubTabChange: (RecentSubTab) -> Unit,
     onLayoutChange: (FilesLayoutMode) -> Unit,
@@ -176,9 +175,6 @@ internal fun RecentTabContent(
     val gridColumns = columnsFor(2, 3, 4)
     val searching = state.query.isNotBlank()
     val matchingTools = remember(state.query) { ToolIndex.search(state.query) }
-    val continueDoc = state.recentDocuments.firstOrNull()?.takeIf {
-        !searching && state.recentSubTab != RecentSubTab.STARRED && state.recentFilter == FileFilter.ALL
-    }
 
     val everything = state.recentSubTab == RecentSubTab.ALL || searching
     val shownEntries = remember(entries, state.recentFilter, state.query) { entries.narrow(state.recentFilter, state.query) }
@@ -209,29 +205,13 @@ internal fun RecentTabContent(
         }
 
         if (!searching) {
-            item(key = "create") {
-                Column {
-                    Spacer(Modifier.height(24.dp))
-                    KiteSectionHeader("Start something", Modifier.padding(horizontal = PageGutter))
-                    Spacer(Modifier.height(12.dp))
-                    LazyRow(contentPadding = PaddingValues(horizontal = PageGutter), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        item { CreateCard("Document", DocInkSoft, KiteGlyphKind.DOC) { onCreate(DocumentKind.WORD, "docx") } }
-                        item { CreateCard("Scan", cs.surfaceVariant, KiteGlyphKind.SCANNER, onScan) }
-                        item { CreateCard("Spreadsheet", SheetGreenSoft, KiteGlyphKind.XLS) { onCreate(DocumentKind.SHEET, "xlsx") } }
-                        item { CreateCard("Slides", SlidesOrangeSoft, KiteGlyphKind.PPT) { onCreate(DocumentKind.SLIDES, "pptx") } }
-                        item { CreateCard("PDF", PdfRedSoft, KiteGlyphKind.PDF) { onCreate(DocumentKind.PDF, "pdf") } }
-                    }
-                }
-            }
-        }
-
-        if (continueDoc != null) {
-            item(key = "continue") {
-                Column(Modifier.padding(horizontal = PageGutter)) {
-                    Spacer(Modifier.height(26.dp))
-                    KiteSectionHeader("Pick up where you left off")
-                    Spacer(Modifier.height(12.dp))
-                    ContinueCard(continueDoc, continueDoc.fileName in state.draftFileNames) { onOpenDocument(continueDoc) }
+            item(key = "quick") {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 18.dp)) {
+                    KiteToolTile(Icons.Outlined.DocumentScanner, "Scan", onScan, Modifier.weight(1f))
+                    KiteToolTile(Icons.Outlined.PhotoLibrary, "Photos to PDF", { onTriggerTool("scan") }, Modifier.weight(1f))
+                    KiteToolTile(Icons.Outlined.Article, "PDF to Word", { onTriggerTool("towords") }, Modifier.weight(1f))
+                    KiteToolTile(Icons.Outlined.Draw, "Sign PDF", { onTriggerTool("sign") }, Modifier.weight(1f))
+                    KiteToolTile(Icons.Outlined.FileOpen, "Open", onImport, Modifier.weight(1f))
                 }
             }
         }
@@ -249,7 +229,7 @@ internal fun RecentTabContent(
 
         item(key = "listHeader") {
             Row(
-                Modifier.fillMaxWidth().padding(start = PageGutter, end = PageGutter - 6.dp, top = 26.dp, bottom = 12.dp),
+                Modifier.fillMaxWidth().padding(start = PageGutter, end = PageGutter - 6.dp, top = 12.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 KiteSegmented(
@@ -301,7 +281,7 @@ internal fun RecentTabContent(
                     message = when {
                         searching -> "Nothing here is called \"${state.query}\"."
                         state.recentSubTab == RecentSubTab.STARRED -> "Open the menu on any file and choose Star to keep it here."
-                        else -> "Start one above, or bring in a file from this phone."
+                        else -> "Tap + to start one, or bring in a file from this phone."
                     },
                     action = {
                         if (searching) KiteButton("Clear search", { onQueryChange("") }, compact = true)
@@ -327,6 +307,7 @@ internal class DocActions(
     val onShare: (DocumentEntity) -> Unit,
     val onInfo: (DocumentEntity) -> Unit,
     val onDelete: (DocumentEntity) -> Unit,
+    val onTool: (DocumentEntity, String) -> Unit,
 )
 
 internal fun androidx.compose.foundation.lazy.LazyListScope.documentItems(
@@ -379,52 +360,6 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.documentItems(
                 }
                 repeat(gridColumns - rowDocs.size) { Spacer(Modifier.weight(1f)) }
             }
-        }
-    }
-}
-
-@Composable
-private fun CreateCard(label: String, tray: Color, glyph: KiteGlyphKind, onClick: () -> Unit) {
-    KiteTrayCard(
-        onClick = onClick,
-        modifier = Modifier.width(124.dp),
-        trayHeight = 92.dp,
-        trayColor = tray,
-        tray = { KiteDuotoneGlyph(glyph, size = if (glyph == KiteGlyphKind.SCANNER) 34.dp else 50.dp) },
-        caption = { Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-    )
-}
-
-@Composable
-private fun ContinueCard(doc: DocumentEntity, hasDraft: Boolean, onOpen: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(24.dp)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .kitePressable(shape, onClick = onOpen)
-            .background(cs.surface)
-            .border(1.dp, cs.outlineVariant, shape)
-            .padding(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier.size(width = 104.dp, height = 104.dp).clip(RoundedCornerShape(18.dp)).background(formatSoftColor(doc.extension)),
-            contentAlignment = Alignment.BottomCenter,
-        ) {
-            PagePreview(formatAccentColor(doc.extension), doc.kind, Modifier.size(width = 70.dp, height = 84.dp))
-        }
-        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-            Text(doc.displayName, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(3.dp))
-            Text(
-                if (hasDraft) "Unsaved changes" else "Edited ${TextFormats.relativeTime(doc.modifiedAt)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = if (hasDraft) KiteSignal else cs.onSurfaceVariant,
-            )
-        }
-        Box(Modifier.padding(end = 10.dp).size(44.dp).clip(CircleShape).background(KiteAction), contentAlignment = Alignment.Center) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Continue", Modifier.size(20.dp), tint = onTone(KiteAction))
         }
     }
 }
@@ -722,10 +657,10 @@ internal object ToolIndex {
         "Convert" to listOf(
             ToolEntry("scan", "Photos to PDF", Icons.Outlined.PhotoLibrary),
             ToolEntry("towords", "PDF to Word", Icons.Outlined.Article),
+            ToolEntry("toexcel", "PDF to Excel", Icons.Outlined.TableChart),
             ToolEntry("toimages", "PDF to images", Icons.Outlined.Image),
             ToolEntry("convert", "Change format", Icons.Outlined.SwapHoriz),
             ToolEntry("insight", "Copy PDF text", Icons.Outlined.ContentCopy),
-            ToolEntry("ai", "Summarise", Icons.Outlined.Summarize),
         ),
         "Arrange a PDF" to listOf(
             ToolEntry("merge", "Merge", Icons.AutoMirrored.Rounded.CallMerge),
@@ -752,17 +687,17 @@ internal object ToolIndex {
 
 @Composable
 internal fun ToolsTabContent(state: HomeUiState, onOpenActivity: () -> Unit, onOpenSettings: () -> Unit, onTool: (String) -> Unit) {
-    val columns = columnsFor(3, 5, 6)
+    val columns = columnsFor(4, 6, 8)
     LazyColumn(
         modifier = Modifier.fillMaxSize().statusBarsPadding(),
         contentPadding = PaddingValues(start = PageGutter, end = PageGutter, bottom = DockClearance),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         item { PageHeader("Tools", state.draftFileNames.isNotEmpty(), onOpenActivity, onOpenSettings) }
         ToolIndex.sections.forEach { (title, tools) ->
             item(key = title) { KiteSectionHeader(title, Modifier.padding(top = 16.dp)) }
             items(tools.chunked(columns), key = { it.first().key }) { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     row.forEach { t -> KiteToolTile(t.icon, t.label, { onTool(t.key) }, Modifier.weight(1f)) }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }

@@ -1,5 +1,12 @@
 package com.kiteoffice.feature.home
 
+import com.kiteoffice.engine.office.Workbook
+import com.kiteoffice.engine.office.Sheet
+import com.kiteoffice.engine.office.PrintedCell
+import com.kiteoffice.engine.office.CellKey
+import com.kiteoffice.engine.office.Cell
+import com.kiteoffice.engine.pdf.PlacedWord
+import com.kiteoffice.engine.pdf.PdfTables
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Job
 import com.kiteoffice.engine.pdf.ScannedPage
@@ -36,7 +43,6 @@ import com.kiteoffice.core.document.MimeTypes
 import com.kiteoffice.core.storage.FileFingerprint
 import com.kiteoffice.core.storage.StorageStats
 import com.kiteoffice.core.storage.WorkspaceStore
-import com.kiteoffice.engine.office.LocalAssistant
 import com.kiteoffice.engine.office.PresentationEngine
 import com.kiteoffice.engine.office.SpreadsheetEngine
 import com.kiteoffice.engine.office.WordEngine
@@ -90,8 +96,6 @@ data class HomeUiState(
     val busy: Boolean = false,
     val toolProgressMessage: String? = null,
     val toolResult: PdfToolResult? = null,
-    val assistantBusy: Boolean = false,
-    val assistantResult: LocalAssistantResult? = null,
     val pdfInsightBusy: Boolean = false,
     val pdfInsightResult: PdfInsightResult? = null,
     val message: String? = null,
@@ -125,8 +129,6 @@ private data class HomeControlState(
     val busy: Boolean = false,
     val toolProgressMessage: String? = null,
     val toolResult: PdfToolResult? = null,
-    val assistantBusy: Boolean = false,
-    val assistantResult: LocalAssistantResult? = null,
     val pdfInsightBusy: Boolean = false,
     val pdfInsightResult: PdfInsightResult? = null,
     val message: String? = null,
@@ -195,8 +197,6 @@ class HomeViewModel(
             busy = ctrl.busy,
             toolProgressMessage = ctrl.toolProgressMessage,
             toolResult = ctrl.toolResult,
-            assistantBusy = ctrl.assistantBusy,
-            assistantResult = ctrl.assistantResult,
             pdfInsightBusy = ctrl.pdfInsightBusy,
             pdfInsightResult = ctrl.pdfInsightResult,
             message = ctrl.message,
@@ -301,6 +301,34 @@ class HomeViewModel(
         }
     }
 
+    fun renamePhoneFile(file: PhoneFile, title: String) = changePhone("Could not rename ${file.name}") {
+        val target = File(file.file().parentFile, "${TextFormats.safeFileName(title, file.title)}.${file.name.substringAfterLast('.')}")
+        if (target.path == file.path) return@changePhone null
+        if (target.exists()) throw DocumentException("There is already a file called ${target.name} in ${file.folder}")
+        if (!file.file().renameTo(target)) throw DocumentException("Android did not allow changes in ${file.folder}")
+        _library.update { lib ->
+            val moved = lib.links[file.path]
+            lib.copy(files = lib.files.map { if (it.path == file.path) it.copy(path = target.path, name = target.name) else it }, links = if (moved == null) lib.links else lib.links - file.path + (target.path to moved))
+        }
+        MediaScannerConnection.scanFile(appContext, arrayOf(file.path, target.path), null, null)
+        "Renamed to ${target.name}"
+    }
+
+    fun deletePhoneFile(file: PhoneFile) = changePhone("Could not delete ${file.name}") {
+        if (!file.file().delete()) throw DocumentException("Android did not allow changes in ${file.folder}")
+        _library.update { lib -> lib.copy(files = lib.files.filterNot { it.path == file.path }, links = lib.links - file.path) }
+        MediaScannerConnection.scanFile(appContext, arrayOf(file.path), null, null)
+        "${file.name} deleted"
+    }
+
+    private fun changePhone(problem: String, work: () -> String?) {
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { work().also { preferences.savePhoneLinks(_library.value.links) } } }
+                .onSuccess { done -> if (done != null) controls.update { it.copy(message = done) } }
+                .onFailure { e -> controls.update { it.copy(error = e.message ?: problem) } }
+        }
+    }
+
     /** Tools can read phone files in place: those are passed around with a negative id and their path as the name. */
     private fun sourceFile(doc: DocumentEntity): File = if (doc.id < 0) File(doc.fileName) else store.fileFor(doc.fileName)
 
@@ -318,8 +346,11 @@ class HomeViewModel(
 
     val scan = ScanSession(appContext, viewModelScope)
 
-    fun addScans(uris: List<Uri>, look: ScanLook = ScanLook.ORIGINAL) =
-        scan.add(uris, look) { problem -> controls.update { it.copy(error = problem) } }
+    fun addScans(uris: List<Uri>, look: ScanLook = ScanLook.ORIGINAL, findPage: Boolean = false) =
+        scan.add(uris, look, findPage) { problem -> controls.update { it.copy(error = problem) } }
+
+    internal fun addShot(shot: Shot, replacing: String?) = scan.addShot(shot, replacing) { problem -> controls.update { it.copy(error = problem) } }
+    internal fun addCard(sides: List<Shot>) = scan.addCard(sides) { problem -> controls.update { it.copy(error = problem) } }
 
     internal fun saveScan(name: String, output: ScanOutput, onOpen: (DocumentEntity) -> Unit) {
         viewModelScope.launch {
@@ -552,7 +583,6 @@ class HomeViewModel(
     fun consumeMessage() = controls.update { it.copy(message = null) }
     fun consumeError() = controls.update { it.copy(error = null) }
     fun consumeToolResult() = controls.update { it.copy(toolResult = null) }
-    fun consumeAssistantResult() = controls.update { it.copy(assistantResult = null) }
     fun consumePdfInsightResult() = controls.update { it.copy(pdfInsightResult = null) }
 
     fun toggleSelect(docId: Long) = controls.update { state ->
@@ -795,107 +825,6 @@ class HomeViewModel(
                 }
             }.onFailure { e ->
                 controls.update { it.copy(toolProgressMessage = null, error = e.message ?: "Could not build PDF from images") }
-            }
-        }
-    }
-
-    // ---- On-device Local AI (LocalAssistant) & PDF Insights --------------------------------
-
-    fun runLocalAssistantOnDocument(doc: DocumentEntity, action: LocalAssistantAction) {
-        viewModelScope.launch {
-            controls.update { it.copy(assistantBusy = true, error = null) }
-            runCatching {
-                val rawText = withContext(Dispatchers.IO) {
-                    when (doc.kind) {
-                        DocumentKind.WORD.name -> {
-                            val bytes = readSource(doc)
-                            WordEngine().open(doc.extension, bytes).plainText
-                        }
-                        DocumentKind.PDF.name -> {
-                            PdfEngine.ensureInitialized(appContext)
-                            val file = sourceFile(doc)
-                            val pageCount = PdfEngine.inspect(file).first.pageCount.coerceAtMost(12)
-                            buildString {
-                                for (i in 0 until pageCount) {
-                                    appendLine(PdfEngine.extractText(file, i))
-                                }
-                            }
-                        }
-                        else -> throw DocumentException("Pick a Word, Markdown, Text, or PDF document.")
-                    }
-                }
-                if (rawText.isBlank()) {
-                    throw DocumentException("\"${doc.displayName}\" has no readable text to analyze.")
-                }
-                applyLocalAssistant(rawText, doc.displayName, action)
-            }.onSuccess { result ->
-                controls.update { it.copy(assistantBusy = false, assistantResult = result) }
-            }.onFailure { e ->
-                controls.update { it.copy(assistantBusy = false, error = friendlyPdfError(e, "Could not summarise this file")) }
-            }
-        }
-    }
-
-    fun runLocalAssistantOnText(text: String, action: LocalAssistantAction) {
-        if (text.isBlank()) {
-            controls.update { it.copy(error = "Paste some text first.") }
-            return
-        }
-        viewModelScope.launch {
-            controls.update { it.copy(assistantBusy = true, error = null) }
-            val result = withContext(Dispatchers.Default) {
-                applyLocalAssistant(text, "Pasted text", action)
-            }
-            controls.update { it.copy(assistantBusy = false, assistantResult = result) }
-        }
-    }
-
-    private fun applyLocalAssistant(
-        rawText: String,
-        sourceTitle: String,
-        action: LocalAssistantAction,
-    ): LocalAssistantResult {
-        val output = when (action) {
-            LocalAssistantAction.SUMMARIZE -> LocalAssistant.summarize(rawText, maxSentences = 3)
-            LocalAssistantAction.KEY_POINTS -> LocalAssistant.keyPoints(rawText, max = 6)
-                .joinToString("\n") { "• $it" }
-            LocalAssistantAction.TIGHTEN -> LocalAssistant.tighten(rawText)
-            LocalAssistantAction.OUTLINE -> LocalAssistant.outline(rawText, max = 8)
-        }.ifBlank { rawText.trim() }
-        return LocalAssistantResult(
-            action = action,
-            sourceTitle = sourceTitle,
-            text = output,
-            wordCount = TextFormats.words(output),
-        )
-    }
-
-    fun saveAssistantResultAsNote(result: LocalAssistantResult, onCreated: (DocumentEntity) -> Unit) {
-        viewModelScope.launch {
-            controls.update { it.copy(busy = true, error = null) }
-            runCatching {
-                val baseTitle = TextFormats.safeFileName("${result.sourceTitle} ${result.action.label}", "Assistant Note")
-                val md = "# $baseTitle\n\n${result.text}\n"
-                val fileName = store.uniqueFileName(baseTitle, "md")
-                val saved = store.writeAtomic(fileName, md.toByteArray(Charsets.UTF_8))
-                val entity = repository.register(
-                    fileName = fileName,
-                    displayName = TextFormats.title(fileName),
-                    extension = "md",
-                    kind = DocumentKind.WORD.name,
-                    sizeBytes = saved.length(),
-                    modifiedAt = saved.lastModified(),
-                    opened = true,
-                    folder = controls.value.selectedFolder.orEmpty(),
-                )
-                repository.log("Created", "${entity.displayName} (summary)", entity.id)
-                refreshStorageStats()
-                entity
-            }.onSuccess { entity ->
-                controls.update { it.copy(busy = false, assistantResult = null) }
-                onCreated(entity)
-            }.onFailure { e ->
-                controls.update { it.copy(busy = false, error = e.message ?: "Could not save note") }
             }
         }
     }
@@ -1235,6 +1164,55 @@ class HomeViewModel(
             "${TextFormats.bytes(before)} is now ${TextFormats.bytes(after)}, ${100 - (after * 100 / before)}% smaller. Your original is unchanged."
         }
 
+    /** Pages whose tables have the same number of columns continue on one sheet, as in a bank statement. */
+    fun pdfToExcel(doc: DocumentEntity, password: String?) {
+        viewModelScope.launch {
+            controls.update { it.copy(toolProgressMessage = "Looking for tables…", error = null) }
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    PdfEngine.ensureInitialized(appContext)
+                    val src = sourceFile(doc)
+                    val pages = PdfEngine.inspect(src, password).first.pageCount
+                    val sheets = ArrayList<ArrayList<List<String>>>()
+                    var scanned = false
+                    for (page in 0 until pages) {
+                        controls.update { it.copy(toolProgressMessage = "Reading page ${page + 1} of $pages…") }
+                        val words = PdfTables.words(src, page, password).ifEmpty {
+                            scanned = true
+                            recognise(src, page, password).lines.map { PlacedWord(it.text, it.left, it.top, it.right, it.bottom) }
+                        }
+                        val rows = PdfTables.rows(words)
+                        if (rows.isEmpty()) continue
+                        val last = sheets.lastOrNull()
+                        if (last != null && last.first().size == rows.first().size && last.size + rows.size < Limits.MAX_SHEET_ROWS) last += rows else sheets += ArrayList(rows)
+                    }
+                    if (sheets.isEmpty()) throw DocumentException("No text was found in this PDF.")
+                    val tables = sheets.count { it.first().size > 1 }
+                    val book = Workbook(doc.displayName, sheets.mapIndexed { n, rows ->
+                        val cells = LinkedHashMap<CellKey, Cell>()
+                        rows.take(Limits.MAX_SHEET_ROWS).forEachIndexed { r, row -> row.take(Limits.MAX_SHEET_COLUMNS).forEachIndexed { c, text -> PrintedCell.of(text).takeUnless { it.isBlank }?.let { cells[CellKey(r, c)] = it } } }
+                        // Titles over a table may run past their column, so they do not decide its width.
+                        val full = rows.filter { row -> row.count(String::isNotEmpty) > 1 }.ifEmpty { rows }
+                        val widths = full.first().indices.associateWith { c -> (full.maxOf { it[c].length } * 7.5f + 18f).coerceIn(56f, 320f) }
+                        Sheet(if (sheets.size == 1) "Table" else "Table ${n + 1}", cells, widths)
+                    })
+                    val outName = store.uniqueFileName(doc.displayName, "xlsx")
+                    val saved = store.writeAtomic(outName, SpreadsheetEngine().save("xlsx", book))
+                    val entity = repository.register(
+                        fileName = outName, displayName = TextFormats.title(outName), extension = "xlsx", kind = DocumentKind.SHEET.name,
+                        sizeBytes = saved.length(), modifiedAt = saved.lastModified(), opened = false,
+                    )
+                    repository.log("Converted", "${doc.displayName} to Excel", entity.id)
+                    val said = if (tables == 0) "No columns were found, so each line of text is one row." else "Rows and columns from $pages page${if (pages == 1) "" else "s"} are in cells."
+                    entity to said + if (scanned) " Scanned pages can contain reading mistakes, so check the figures." else ""
+                }
+            }.onSuccess { (entity, said) ->
+                refreshStorageStats()
+                controls.update { it.copy(toolProgressMessage = null, toolResult = PdfToolResult("Workbook created", said, listOf(entity))) }
+            }.onFailure { e -> controls.update { it.copy(toolProgressMessage = null, error = friendlyPdfError(e, "Could not convert this PDF")) } }
+        }
+    }
+
     fun pdfToWord(doc: DocumentEntity, password: String?) {
         viewModelScope.launch {
             controls.update { it.copy(toolProgressMessage = "Reading the text…", error = null) }
@@ -1286,11 +1264,6 @@ class HomeViewModel(
     }
 
     /** A fresh file for the camera app to write one scanned page into. */
-    fun newScanTarget(): Uri? = runCatching {
-        val dir = File(appContext.cacheDir, "exports").apply { mkdirs() }
-        store.shareUri(File(dir, "scan-${System.currentTimeMillis()}.jpg").apply { createNewFile() })
-    }.getOrNull()
-
     fun extractPdfPages(
         doc: DocumentEntity,
         rangeSpec: String,

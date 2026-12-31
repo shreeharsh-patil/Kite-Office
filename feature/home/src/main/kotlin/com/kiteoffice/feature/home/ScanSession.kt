@@ -1,5 +1,12 @@
 package com.kiteoffice.feature.home
 
+import kotlin.math.roundToInt
+import kotlin.math.hypot
+import com.kiteoffice.engine.pdf.PageCorners
+import android.graphics.RectF
+import android.graphics.Paint
+import android.graphics.Color
+import android.graphics.Canvas
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -35,6 +42,8 @@ data class ScanPage(
     val id: String = UUID.randomUUID().toString(),
     val source: File,
     val shown: File,
+    /** The page inside [source]; null keeps the whole picture. */
+    val corners: PageCorners? = null,
     val look: ScanLook = ScanLook.ORIGINAL,
     val quarterTurns: Int = 0,
     val ocr: OcrPage? = null,
@@ -79,23 +88,90 @@ class ScanSession(private val context: Context, private val scope: CoroutineScop
     private var job: Job? = null
     private val dir get() = File(context.cacheDir, "scans").apply { mkdirs() }
 
-    fun add(uris: List<Uri>, look: ScanLook = ScanLook.ORIGINAL, onError: (String) -> Unit) {
+    fun newShot() = File(dir, "shot-${UUID.randomUUID()}.jpg")
+
+    /** A picture from Kite's own camera. The outline seen live is used when the sharper picture shows none. */
+    internal fun addShot(shot: Shot, replacing: String?, onError: (String) -> Unit) {
+        scope.launch {
+            val page = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bitmap = HomeTemplates.loadUpright(context, Uri.fromFile(shot.file), 3400) ?: error("unreadable")
+                    val corners = PageDetect.inBitmap(bitmap) ?: shot.outline
+                    keep(bitmap, ScanLook.CLEAN, corners)
+                }.also { shot.file.delete() }.getOrNull()
+            }
+            if (page == null) { onError("The picture could not be read"); return@launch }
+            state.update { list -> if (list.any { it.id == replacing }) list.map { if (it.id == replacing) page else it } else list + page }
+            render(page.id)
+        }
+    }
+
+    /** Both sides of a card on one A4 page, in the size they really have. */
+    internal fun addCard(sides: List<Shot>, onError: (String) -> Unit) {
+        scope.launch {
+            val page = withContext(Dispatchers.IO) {
+                runCatching {
+                    val sheet = Bitmap.createBitmap(2480, 3508, Bitmap.Config.ARGB_8888)
+                    val canvas = Canvas(sheet); canvas.drawColor(Color.WHITE)
+                    sides.forEachIndexed { i, shot ->
+                        val bitmap = HomeTemplates.loadUpright(context, Uri.fromFile(shot.file), 3400) ?: error("unreadable")
+                        val cut = (PageDetect.inBitmap(bitmap) ?: shot.outline)?.let { straighten(bitmap, it) } ?: bitmap
+                        val wide = cut.width >= cut.height
+                        val w = if (wide) 1011f else 638f; val h = w * cut.height / cut.width
+                        val middle = 3508f * (if (i == 0) .3f else .66f)
+                        canvas.drawBitmap(cut, null, RectF(1240 - w / 2, middle - h / 2, 1240 + w / 2, middle + h / 2), Paint(Paint.FILTER_BITMAP_FLAG))
+                        cut.recycle(); bitmap.recycle(); shot.file.delete()
+                    }
+                    keep(sheet, ScanLook.ORIGINAL, null)
+                }.getOrNull()
+            }
+            if (page == null) { onError("The card could not be read"); return@launch }
+            state.update { it + page }
+            read(page.id)
+        }
+    }
+
+    private fun keep(bitmap: Bitmap, look: ScanLook, corners: PageCorners?): ScanPage {
+        val id = UUID.randomUUID().toString()
+        val source = File(dir, "$id-src.jpg")
+        source.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+        bitmap.recycle()
+        return ScanPage(id = id, source = source, shown = source, look = look, corners = corners)
+    }
+
+    fun setCorners(id: String, corners: PageCorners?) = change(id) { it.copy(corners = corners) }
+
+    /** Pulls the four corners apart until the page is a rectangle, as if photographed from straight above. */
+    private fun straighten(bitmap: Bitmap, c: PageCorners): Bitmap {
+        val x = FloatArray(4) { c.x[it] * bitmap.width }; val y = FloatArray(4) { c.y[it] * bitmap.height }
+        fun side(a: Int, b: Int) = hypot(x[a] - x[b], y[a] - y[b])
+        var w = maxOf(side(0, 1), side(3, 2)); var h = maxOf(side(0, 3), side(1, 2))
+        // Seen at an angle a page looks shorter than it is; something close to A4 is taken to be A4.
+        val ratio = maxOf(w, h) / minOf(w, h)
+        if (ratio in 1.31f..1.52f) { if (h >= w) h = w * 1.4142f else w = h * 1.4142f }
+        val shrink = minOf(1f, 3200f / maxOf(w, h))
+        val outW = (w * shrink).roundToInt().coerceAtLeast(16); val outH = (h * shrink).roundToInt().coerceAtLeast(16)
+        val from = FloatArray(8) { if (it % 2 == 0) x[it / 2] else y[it / 2] }
+        val to = floatArrayOf(0f, 0f, outW.toFloat(), 0f, outW.toFloat(), outH.toFloat(), 0f, outH.toFloat())
+        val out = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        Canvas(out).drawBitmap(bitmap, Matrix().apply { setPolyToPoly(from, 0, to, 0, 4) }, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+        return out
+    }
+
+    /** With [findPage] each picture is cut to the sheet of paper in it, if there clearly is one. */
+    fun add(uris: List<Uri>, look: ScanLook = ScanLook.ORIGINAL, findPage: Boolean = false, onError: (String) -> Unit) {
         job = scope.launch {
             var failed = 0
             for (uri in uris.take(60)) {
                 val page = withContext(Dispatchers.IO) {
                     runCatching {
                         val bitmap = HomeTemplates.loadUpright(context, uri, 2400) ?: error("unreadable")
-                        val id = UUID.randomUUID().toString()
-                        val source = File(dir, "$id-src.jpg")
-                        source.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-                        bitmap.recycle()
-                        ScanPage(id = id, source = source, shown = source, look = look)
+                        keep(bitmap, look, if (findPage) PageDetect.inBitmap(bitmap)?.takeIf { it.certainty > .8f } else null)
                     }.getOrNull()
                 }
                 if (page == null) { failed++; continue }
                 state.update { it + page }
-                if (look == ScanLook.ORIGINAL) read(page.id) else render(page.id)
+                if (look == ScanLook.ORIGINAL && page.corners == null) read(page.id) else render(page.id)
             }
             if (failed > 0) onError(if (failed == uris.size) "Those pictures could not be read" else "$failed pictures could not be read")
         }
@@ -134,8 +210,9 @@ class ScanSession(private val context: Context, private val scope: CoroutineScop
         val page = state.value.firstOrNull { it.id == id } ?: return@withLock
         val shown = withContext(Dispatchers.Default) {
             runCatching {
-                if (page.look == ScanLook.ORIGINAL && page.quarterTurns == 0) return@runCatching page.source
+                if (page.look == ScanLook.ORIGINAL && page.quarterTurns == 0 && page.corners == null) return@runCatching page.source
                 var bitmap = BitmapFactory.decodeFile(page.source.path) ?: return@runCatching page.source
+                page.corners?.let { c -> val flat = straighten(bitmap, c); bitmap.recycle(); bitmap = flat }
                 if (page.quarterTurns != 0) {
                     val turned = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, Matrix().apply { postRotate(90f * page.quarterTurns) }, true)
                     if (turned !== bitmap) bitmap.recycle()
@@ -155,7 +232,7 @@ class ScanSession(private val context: Context, private val scope: CoroutineScop
                 file
             }.getOrDefault(page.source)
         }
-        state.update { list -> list.map { if (it.id == id && it.look == page.look && it.quarterTurns == page.quarterTurns) it.copy(shown = shown, revision = it.revision + 1) else it } }
+        state.update { list -> list.map { if (it.id == id && it.look == page.look && it.quarterTurns == page.quarterTurns && it.corners == page.corners) it.copy(shown = shown, revision = it.revision + 1) else it } }
         readLocked(id)
     }
 
@@ -170,6 +247,6 @@ class ScanSession(private val context: Context, private val scope: CoroutineScop
             }.getOrDefault(OcrPage())
         }
         // Another change may have been queued while reading; that later pass will finish the page instead.
-        state.update { list -> list.map { if (it.id == id && it.look == page.look && it.quarterTurns == page.quarterTurns) it.copy(ocr = ocr, reading = false) else it } }
+        state.update { list -> list.map { if (it.id == id && it.look == page.look && it.quarterTurns == page.quarterTurns && it.corners == page.corners) it.copy(ocr = ocr, reading = false) else it } }
     }
 }
