@@ -1,5 +1,8 @@
 package com.kiteoffice.app
 
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.tween
 import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
@@ -246,7 +249,15 @@ private fun KiteAppHost(
         }
     }
 
-    NavHost(navController = navController, startDestination = "home") {
+    // The library's own fade takes 0.7 seconds, which feels like waiting.
+    NavHost(
+        navController = navController,
+        startDestination = "home",
+        enterTransition = { fadeIn(tween(140)) },
+        exitTransition = { fadeOut(tween(90)) },
+        popEnterTransition = { fadeIn(tween(140)) },
+        popExitTransition = { fadeOut(tween(90)) },
+    ) {
         composable("home") {
             HomeScreen(
                 viewModel = homeViewModel,

@@ -3,7 +3,7 @@ Software used in this app
 Apache License 2.0 (text below): AndroidX and Jetpack Compose (The Android Open Source Project), Kotlin and kotlinx.coroutines (JetBrains and contributors), PdfBox-Android (Tom Roush, The Apache Software Foundation).
 Bouncy Castle licence (text below): Bouncy Castle (The Legion of the Bouncy Castle Inc.).
 SIL Open Font License 1.1 (OFL-*.txt next to this file): Manrope, Newsreader.
-Google APIs and ML Kit terms of service (https://developers.google.com/ml-kit/terms): ML Kit text recognition and document scanner.
+Google APIs and ML Kit terms of service (https://developers.google.com/ml-kit/terms): ML Kit text recognition.
 
 ======================================================================
 
