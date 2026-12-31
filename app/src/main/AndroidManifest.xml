@@ -74,6 +74,11 @@
                 <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation" />
                 <data android:mimeType="application/vnd.oasis.opendocument.presentation" />
                 <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/x-pdf" />
+                <data android:mimeType="application/csv" />
+                <data android:mimeType="text/x-csv" />
+                <!-- Many apps send documents without saying what they are; the contents are checked on opening. -->
+                <data android:mimeType="application/octet-stream" />
             </intent-filter>
 
             <intent-filter>

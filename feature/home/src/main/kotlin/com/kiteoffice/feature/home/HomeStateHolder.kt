@@ -1,5 +1,6 @@
 package com.kiteoffice.feature.home
 
+import kotlinx.coroutines.flow.first
 import com.kiteoffice.engine.office.Workbook
 import com.kiteoffice.engine.office.Sheet
 import com.kiteoffice.engine.office.PrintedCell
@@ -325,15 +326,23 @@ class HomeViewModel(
 
     private fun bins() = PhoneStorage.roots(appContext).map { DuplicateBin(it) }
 
+    /** What the last search found, kept while the screen is open so that looking at a file does not repeat it. */
+    var foundDuplicates: List<DuplicateGroup>? = null
+        private set
+
+    fun forgetDuplicates() { foundDuplicates = null }
+
     suspend fun findDuplicates(onProgress: (Int, Int) -> Unit): List<DuplicateGroup> = withContext(Dispatchers.IO) {
+        foundDuplicates?.let { return@withContext it }
         val job = coroutineContext[Job]
         val documents = _library.value.files.filterNot { PhoneStorage.matches(it.extension, FileFilter.OTHER) }.map { it.file() }
-        Duplicates.find(documents, isActive = { job?.isActive != false }, onProgress = onProgress)
+        Duplicates.find(documents, isActive = { job?.isActive != false }, onProgress = onProgress).also { if (job?.isActive != false) foundDuplicates = it }
     }
 
     suspend fun binItems(): List<Binned> = withContext(Dispatchers.IO) { bins().flatMap { it.removeOlderThan(30); it.items() } }
 
     suspend fun moveDuplicatesToBin(groups: List<DuplicateGroup>, chosen: Set<String>): String {
+        foundDuplicates = null
         val roots = PhoneStorage.roots(appContext)
         val moved = withContext(Dispatchers.IO) {
             Duplicates.safeToRemove(groups, chosen).filter { file ->
@@ -358,6 +367,7 @@ class HomeViewModel(
     }
 
     suspend fun restoreFromBin(items: List<Binned>): String {
+        foundDuplicates = null
         val back = withContext(Dispatchers.IO) {
             val all = bins()
             items.mapNotNull { item -> all.firstOrNull { bin -> bin.items().any { it.stored == item.stored } }?.restore(item)?.absolutePath }
@@ -1560,7 +1570,8 @@ class HomeViewModel(
             controls.update { it.copy(busy = true, error = null) }
             runCatching {
                 val imported = store.importFromUri(uri)
-                val ext = imported.extension.lowercase(Locale.ROOT)
+                // Some apps hand files over with no extension; the contents then say what they are.
+                val ext = imported.extension.lowercase(Locale.ROOT).let { if (MimeTypes.kindForExtension(it) != DocumentKind.UNKNOWN) it else sniff(imported.bytes) ?: it }
                 val kind = MimeTypes.kindForExtension(ext).let {
                     if (it != DocumentKind.UNKNOWN) it
                     else MimeTypes.kindForMime(appContext.contentResolver.getType(uri).orEmpty(), imported.fileName)
@@ -1577,6 +1588,12 @@ class HomeViewModel(
                         DocumentKind.UNKNOWN -> "bin"
                     }
                 }
+                // Opening the same file again goes back to it instead of adding "name 2".
+                val again = repository.documents.first().firstOrNull { d ->
+                    d.extension.equals(resolvedExt, true) && d.sizeBytes == imported.bytes.size.toLong() && d.displayName.startsWith(imported.displayName) &&
+                        runCatching { store.read(d.fileName).contentEquals(imported.bytes) }.getOrDefault(false)
+                }
+                if (again != null) return@runCatching again
                 val uniqueName = store.uniqueFileName(imported.displayName, resolvedExt)
                 val saved = store.writeAtomic(uniqueName, imported.bytes)
                 val entity = repository.register(
@@ -1599,6 +1616,24 @@ class HomeViewModel(
                 controls.update { it.copy(busy = false, error = e.message ?: "Could not import file") }
             }
         }
+    }
+
+    private fun sniff(bytes: ByteArray): String? {
+        if (bytes.size < 4) return null
+        if (String(bytes, 0, 4, Charsets.US_ASCII) == "%PDF") return "pdf"
+        if (bytes[0] != 'P'.code.toByte() || bytes[1] != 'K'.code.toByte()) return null
+        return runCatching {
+            java.util.zip.ZipInputStream(bytes.inputStream()).use { zip ->
+                generateSequence { zip.nextEntry }.take(200).firstNotNullOfOrNull { entry ->
+                    when {
+                        entry.name.startsWith("word/") -> "docx"
+                        entry.name.startsWith("xl/") -> "xlsx"
+                        entry.name.startsWith("ppt/") -> "pptx"
+                        else -> null
+                    }
+                }
+            }
+        }.getOrNull()
     }
 
     fun togglePinned(doc: DocumentEntity) {
