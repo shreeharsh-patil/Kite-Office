@@ -28,7 +28,7 @@ class WordEngine : DocumentEngine<WordDocument> {
         "rtf" -> RtfCodec.read(bytes.toString(StandardCharsets.ISO_8859_1))
         "txt" -> readText(bytes)
         "md" -> MarkdownCodec.read(bytes.toString(StandardCharsets.UTF_8))
-        "doc" -> throw DocumentException("Legacy binary .doc is not supported by this engine. Convert it to .docx in Word or LibreOffice, then import it.")
+        "doc" -> DocReader(LegacyOffice.compound("doc", bytes), "Untitled").read().value
         else -> throw DocumentException("Unsupported document format: .$extension")
     }
 

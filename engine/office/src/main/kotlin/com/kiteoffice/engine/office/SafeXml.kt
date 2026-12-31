@@ -15,10 +15,13 @@ import javax.xml.parsers.SAXParserFactory
  * fetches) is enforced here on the bytes instead of being delegated to the platform parser.
  */
 internal object SafeXml {
+    // Finding the platform's parser costs far more than parsing the small pieces a writer builds, so each thread keeps one.
+    private val factory = ThreadLocal<SAXParserFactory>()
+
     fun parse(bytes: ByteArray, malformedMessage: String): Document {
         if (declaresDoctype(bytes)) throw DocumentException("This file contains a document type declaration, which is blocked for safety")
         return try {
-            Document.parse(bytes, newFactory())
+            Document.parse(bytes, factory.get() ?: newFactory().also(factory::set))
         } catch (e: Exception) {
             throw DocumentException(malformedMessage, e)
         }

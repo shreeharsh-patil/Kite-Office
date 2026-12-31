@@ -27,7 +27,7 @@ class SpreadsheetEngine : DocumentEngine<Workbook> {
         "ods" -> readOds(bytes)
         "csv" -> readDelimited(bytes, ',')
         "tsv" -> readDelimited(bytes, '\t')
-        "xls" -> throw DocumentException("Legacy binary .xls is not supported. Convert it to .xlsx in Excel or LibreOffice, then import it.")
+        "xls" -> XlsReader(LegacyOffice.compound("xls", bytes), "Untitled").read().value
         else -> throw DocumentException("Unsupported spreadsheet format: .$extension")
     }
 

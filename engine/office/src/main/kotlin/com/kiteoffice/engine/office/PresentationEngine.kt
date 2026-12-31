@@ -38,7 +38,7 @@ class PresentationEngine : DocumentEngine<Deck> {
     override fun open(extension: String, bytes: ByteArray): Deck = when (extension.lowercase(Locale.ROOT)) {
         "pptx" -> readPptx(bytes)
         "odp" -> readOdp(bytes)
-        "ppt" -> throw DocumentException("Legacy binary .ppt is not supported. Convert it to .pptx in PowerPoint or LibreOffice, then import it.")
+        "ppt" -> PptReader(LegacyOffice.compound("ppt", bytes), "Untitled").read().value
         else -> throw DocumentException("Unsupported presentation format: .$extension")
     }
 
