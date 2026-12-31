@@ -45,6 +45,8 @@ import com.kiteoffice.core.storage.FileFingerprint
 import com.kiteoffice.core.storage.StorageStats
 import com.kiteoffice.core.storage.WorkspaceStore
 import com.kiteoffice.engine.office.PresentationEngine
+import com.kiteoffice.engine.office.LegacyOffice
+import android.widget.Toast
 import com.kiteoffice.engine.office.SpreadsheetEngine
 import com.kiteoffice.engine.office.WordEngine
 import com.kiteoffice.engine.pdf.PageRangeParser
@@ -254,23 +256,28 @@ class HomeViewModel(
                 if (!source.isFile) throw DocumentException("That file has been moved or deleted")
                 val known = _library.value.links[file.path]
                 val existing = known?.let { repository.find(it.documentId) }?.takeIf { store.exists(it.fileName) }
-                if (existing != null && known.phoneModifiedAt == source.lastModified()) return@runCatching existing
+                if (existing != null && known.phoneModifiedAt == source.lastModified() && existing.extension.lowercase(Locale.ROOT) !in PhoneStorage.legacy) return@runCatching existing
                 if (source.length() > Limits.MAX_DOCUMENT_BYTES) throw DocumentException("This file is larger than 64 MB")
-                val kind = MimeTypes.kindForExtension(file.extension)
-                if (kind == DocumentKind.UNKNOWN) throw DocumentException("Kite cannot open .${file.extension} files")
+                if (MimeTypes.kindForExtension(file.extension) == DocumentKind.UNKNOWN) throw DocumentException("Kite cannot open .${file.extension} files")
                 val stamp = source.lastModified()
-                val name = store.uniqueFileName(file.title, file.extension)
-                val saved = store.writeAtomic(name, withContext(Dispatchers.IO) { source.readBytes() })
+                val original = withContext(Dispatchers.IO) { source.readBytes() }
+                // Old Office files become a new-format copy; the file on the phone is only ever read.
+                val converted = fromLegacy(file.extension, original, file.title)
+                val extension = converted?.extension ?: file.extension
+                val kind = MimeTypes.kindForExtension(extension)
+                val name = store.uniqueFileName(file.title, extension)
+                val saved = store.writeAtomic(name, converted?.bytes ?: original)
                 val entity = repository.register(
                     fileName = name,
                     displayName = file.title,
-                    extension = file.extension,
+                    extension = extension,
                     kind = kind.name,
                     sizeBytes = saved.length(),
                     modifiedAt = saved.lastModified(),
                     opened = true,
                 )
                 link(file.path, PhoneLink(entity.id, stamp, entity.modifiedAt))
+                converted?.notice?.let(::announce)
                 entity
             }.onSuccess { entity ->
                 controls.update { it.copy(busy = false) }
@@ -279,12 +286,68 @@ class HomeViewModel(
         }
     }
 
+    private suspend fun fromLegacy(extension: String, bytes: ByteArray, title: String): LegacyOffice.Converted? =
+        if (!LegacyOffice.needsConversion(extension, bytes)) null
+        else withContext(Dispatchers.Default) {
+            try {
+                LegacyOffice.convert(extension, bytes, title)
+            } catch (e: OutOfMemoryError) {
+                throw DocumentException("This file is too large to open on this phone")
+            }
+        }
+
+    /** The editor covers this screen at once, so this has to be said in a way that stays visible over it. */
+    private fun announce(notice: String) = Toast.makeText(appContext, notice, Toast.LENGTH_LONG).show()
+
+    /** An old-format file that is already in Kite is opened as a new copy, so that nothing is ever saved into it. */
+    fun openLegacyDocument(doc: DocumentEntity, onOpened: (DocumentEntity) -> Unit) {
+        viewModelScope.launch {
+            controls.update { it.copy(busy = true, error = null) }
+            runCatching {
+                val key = "kite:${doc.id}:${doc.modifiedAt}"
+                existingCopy(key)?.let { return@runCatching it }
+                val converted = fromLegacy(doc.extension, store.read(doc.fileName), doc.displayName)
+                    ?: throw DocumentException("Kite cannot open .${doc.extension} files")
+                val entity = registerCopy(doc.displayName, converted.extension, converted.bytes, doc.folder)
+                link(key, PhoneLink(entity.id, 0L, entity.modifiedAt))
+                converted.notice?.let(::announce)
+                entity
+            }.onSuccess { entity ->
+                controls.update { it.copy(busy = false) }
+                onOpened(entity)
+            }.onFailure { e -> controls.update { it.copy(busy = false, error = e.message ?: "Could not open this file") } }
+        }
+    }
+
+    private suspend fun existingCopy(key: String): DocumentEntity? =
+        _library.value.links[key]?.let { repository.find(it.documentId) }
+            ?.takeIf { store.exists(it.fileName) && it.extension.lowercase(Locale.ROOT) !in PhoneStorage.legacy }
+
+    private suspend fun registerCopy(title: String, extension: String, bytes: ByteArray, folder: String): DocumentEntity {
+        val name = store.uniqueFileName(title, extension)
+        val saved = store.writeAtomic(name, bytes)
+        return repository.register(
+            fileName = name,
+            displayName = TextFormats.title(name),
+            extension = extension,
+            kind = MimeTypes.kindForExtension(extension).name,
+            sizeBytes = saved.length(),
+            modifiedAt = saved.lastModified(),
+            opened = true,
+            folder = folder,
+        )
+    }
+
     /** Replaces the phone file with the edited copy. The write goes to a temporary neighbour first. */
     fun saveOverOriginal(file: PhoneFile, copy: DocumentEntity) {
         viewModelScope.launch {
             runCatching {
                 withContext(Dispatchers.IO) {
                     val target = file.file()
+                    // A .docx written into a .doc would leave a file that nothing can open.
+                    if (file.extension in PhoneStorage.legacy || !copy.extension.equals(file.extension, true)) {
+                        throw DocumentException("${file.name} is in a different format from Kite's copy, so it was left unchanged")
+                    }
                     val temp = File(target.parentFile, ".${target.name}.kite-tmp")
                     try {
                         store.fileFor(copy.fileName).copyTo(temp, overwrite = true)
@@ -1588,6 +1651,18 @@ class HomeViewModel(
                         DocumentKind.UNKNOWN -> "bin"
                     }
                 }
+                if (LegacyOffice.needsConversion(resolvedExt, imported.bytes)) {
+                    // Opening the same old file again goes back to the copy made the first time.
+                    val key = "import:" + java.security.MessageDigest.getInstance("SHA-256").digest(imported.bytes).joinToString("") { "%02x".format(it) }
+                    existingCopy(key)?.let { return@runCatching it }
+                    val converted = fromLegacy(resolvedExt, imported.bytes, imported.displayName)!!
+                    val entity = registerCopy(imported.displayName, converted.extension, converted.bytes, controls.value.selectedFolder.orEmpty())
+                    link(key, PhoneLink(entity.id, 0L, entity.modifiedAt))
+                    repository.log("Imported", entity.displayName, entity.id)
+                    refreshStorageStats()
+                    converted.notice?.let(::announce)
+                    return@runCatching entity
+                }
                 // Opening the same file again goes back to it instead of adding "name 2".
                 val again = repository.documents.first().firstOrNull { d ->
                     d.extension.equals(resolvedExt, true) && d.sizeBytes == imported.bytes.size.toLong() && d.displayName.startsWith(imported.displayName) &&
@@ -1621,6 +1696,7 @@ class HomeViewModel(
     private fun sniff(bytes: ByteArray): String? {
         if (bytes.size < 4) return null
         if (String(bytes, 0, 4, Charsets.US_ASCII) == "%PDF") return "pdf"
+        LegacyOffice.detect(bytes)?.let { return it }
         if (bytes[0] != 'P'.code.toByte() || bytes[1] != 'K'.code.toByte()) return null
         return runCatching {
             java.util.zip.ZipInputStream(bytes.inputStream()).use { zip ->

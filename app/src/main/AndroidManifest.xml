@@ -73,6 +73,7 @@
                 <data android:mimeType="text/tab-separated-values" />
                 <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation" />
                 <data android:mimeType="application/vnd.oasis.opendocument.presentation" />
+                <data android:mimeType="application/vnd.ms-powerpoint" />
                 <data android:mimeType="application/pdf" />
                 <data android:mimeType="application/x-pdf" />
                 <data android:mimeType="application/csv" />
@@ -91,6 +92,9 @@
                 <data android:host="*" />
                 <data android:mimeType="application/octet-stream" />
                 <data android:pathPattern=".*\\.docx" />
+                <data android:pathPattern=".*\\.doc" />
+                <data android:pathPattern=".*\\.xls" />
+                <data android:pathPattern=".*\\.ppt" />
                 <data android:pathPattern=".*\\.odt" />
                 <data android:pathPattern=".*\\.rtf" />
                 <data android:pathPattern=".*\\.txt" />

@@ -43,6 +43,7 @@ import com.kiteoffice.core.document.MimeTypes
 import com.kiteoffice.core.storage.OpenTabEntry
 import com.kiteoffice.core.storage.OpenTabsRegistry
 import com.kiteoffice.core.storage.TabNavAction
+import com.kiteoffice.feature.home.PhoneStorage
 import com.kiteoffice.feature.home.HomeScreen
 import com.kiteoffice.feature.home.HomeViewModel
 import com.kiteoffice.feature.pdf.PdfEditorScreen
@@ -161,13 +162,18 @@ private fun KiteAppHost(
 
     var pendingExportDoc by remember { mutableStateOf<DocumentEntity?>(null) }
 
-    val openDoc: (DocumentEntity) -> Unit = { doc ->
+    val showDoc: (DocumentEntity) -> Unit = { doc ->
         scope.launch { runCatching { app.repository.markOpened(doc) } }
         OpenTabsRegistry.openTab(OpenTabEntry(doc.id.toString(), doc.displayName, doc.extension))
         navController.navigate("editor/${doc.id}") {
             popUpTo("home") { saveState = false }
             launchSingleTop = true
         }
+    }
+
+    // The editors save over what they open, so an old .doc, .xls or .ppt is turned into a new copy before it gets there.
+    val openDoc: (DocumentEntity) -> Unit = { doc ->
+        if (doc.extension.lowercase() in PhoneStorage.legacy) homeViewModel.openLegacyDocument(doc, showDoc) else showDoc(doc)
     }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -282,7 +288,13 @@ private fun KiteAppHost(
             var loaded by remember(docId) { mutableStateOf(false) }
 
             LaunchedEffect(docId) {
-                document = if (docId >= 0) runCatching { app.repository.find(docId) }.getOrNull() else null
+                val found = if (docId >= 0) runCatching { app.repository.find(docId) }.getOrNull() else null
+                if (found != null && found.extension.lowercase() in PhoneStorage.legacy) {
+                    navController.popBackStack()
+                    openDoc(found)
+                    return@LaunchedEffect
+                }
+                document = found
                 loaded = true
                 if (document == null) {
                     Toast.makeText(context, "Document not found", Toast.LENGTH_SHORT).show()

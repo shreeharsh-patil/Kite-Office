@@ -97,7 +97,7 @@ internal fun FileSheet(name: String, extension: String, detail: String, main: Li
 /** The tools that make sense for a kind of file, by the names they have on the Tools page. */
 private fun toolsFor(extension: String, run: (String) -> Unit): List<Pair<String, () -> Unit>> = when (extension.lowercase()) {
     "pdf" -> listOf("To Word" to "towords", "To Excel" to "toexcel", "To images" to "toimages", "Make smaller" to "compress", "Split" to "split", "Rotate" to "rotate", "Add password" to "protect", "Watermark" to "watermark", "Make searchable" to "searchable")
-    "docx", "odt", "rtf", "md", "txt", "xlsx", "ods", "csv", "tsv", "pptx", "odp" -> listOf("Change format" to "convert")
+    "docx", "odt", "rtf", "md", "txt", "xlsx", "ods", "csv", "tsv", "pptx", "odp", "doc", "xls", "ppt" -> listOf("Change format" to "convert")
     else -> emptyList()
 }.map { (label, key) -> label to { run(key) } }
 

@@ -143,7 +143,7 @@ private fun PhoneFileRow(item: LibraryItem.OnPhone, actions: PhoneActions) {
     val file = item.file
     var menu by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().combinedClickable(onLongClick = { menu = true }) { if (file.canOpen) actions.onOpen(file) else actions.onOpenElsewhere(file) }.padding(start = 14.dp, end = 4.dp, top = 11.dp, bottom = 11.dp),
+        Modifier.fillMaxWidth().combinedClickable(onLongClick = { menu = true }) { actions.onOpen(file) }.padding(start = 14.dp, end = 4.dp, top = 11.dp, bottom = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         KiteFileTile(file.extension, size = 38.dp)

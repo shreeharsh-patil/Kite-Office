@@ -83,7 +83,7 @@
 | **ODT, ODS, ODP** | Yes | Yes | Reads and writes core structure and text; advanced styling may simplify on save |
 | **RTF, TXT, MD, CSV, TSV** | Yes | Yes | Full plain-text / delimited / rich-text editing |
 | **PDF** | Yes | Yes | Rendering, annotations, forms, and page manipulation (existing page text is not rewritten in place) |
-| **DOC, XLS, PPT** | No | No | Legacy binary formats; Kite offers to hand them off to another installed app |
+| **DOC, XLS, PPT** | Yes | No | Opened as a new DOCX, XLSX or PPTX copy with text and data; pictures and most formatting are not carried over, and the original is never changed |
 
 > Full capability matrix and known boundaries: [docs/CAPABILITIES_AND_LIMITATIONS.md](docs/CAPABILITIES_AND_LIMITATIONS.md)
 

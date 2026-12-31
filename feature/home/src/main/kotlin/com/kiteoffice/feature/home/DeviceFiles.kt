@@ -10,6 +10,7 @@ import android.os.Environment
 import android.os.storage.StorageManager
 import android.provider.Settings
 import com.kiteoffice.core.data.DocumentEntity
+import com.kiteoffice.engine.office.LegacyOffice
 import java.io.File
 import java.util.Locale
 
@@ -24,8 +25,6 @@ data class PhoneFile(
 ) {
     val title: String get() = name.substringBeforeLast('.')
 
-    /** The old binary Office formats can be listed and shared, but Kite cannot read them. */
-    val canOpen: Boolean get() = extension !in PhoneStorage.legacy
     fun file() = File(path)
 }
 
@@ -65,7 +64,8 @@ sealed interface LibraryItem {
 }
 
 object PhoneStorage {
-    val legacy = setOf("doc", "xls", "ppt")
+    /** The old binary formats, which are opened as a new copy and never written back. */
+    val legacy = LegacyOffice.extensions
     private val word = setOf("docx", "doc", "odt")
     private val sheet = setOf("xlsx", "xls", "ods", "csv", "tsv")
     private val slides = setOf("pptx", "ppt", "odp")

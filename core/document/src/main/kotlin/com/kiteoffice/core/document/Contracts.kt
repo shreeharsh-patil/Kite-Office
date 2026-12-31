@@ -55,6 +55,7 @@ object MimeTypes {
         "csv" -> "text/csv"
         "tsv" -> "text/tab-separated-values"
         "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        "ppt" -> "application/vnd.ms-powerpoint"
         "odp" -> "application/vnd.oasis.opendocument.presentation"
         "pdf" -> "application/pdf"
         else -> "application/octet-stream"
@@ -63,7 +64,7 @@ object MimeTypes {
     fun kindForExtension(extension: String): DocumentKind = when (extension.lowercase()) {
         "docx", "doc", "odt", "rtf", "txt", "md" -> DocumentKind.WORD
         "xlsx", "xls", "ods", "csv", "tsv" -> DocumentKind.SHEET
-        "pptx", "odp" -> DocumentKind.SLIDES
+        "pptx", "ppt", "odp" -> DocumentKind.SLIDES
         "pdf" -> DocumentKind.PDF
         else -> DocumentKind.UNKNOWN
     }

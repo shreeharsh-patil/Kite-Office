@@ -212,7 +212,7 @@ fun HomeScreen(
         entries.mapIndexedNotNull { i, e ->
             when (e) {
                 is LibraryItem.InKite -> e.doc
-                is LibraryItem.OnPhone -> e.copy ?: if (!e.file.canOpen) null else DocumentEntity(
+                is LibraryItem.OnPhone -> e.copy ?: DocumentEntity(
                     id = -(i + 2L), fileName = e.file.path, displayName = e.file.title, extension = e.file.extension,
                     kind = MimeTypes.kindForExtension(e.file.extension).name, sizeBytes = e.file.sizeBytes, modifiedAt = e.file.modifiedAt,
                 )
@@ -244,7 +244,7 @@ fun HomeScreen(
     val sendPhoneFile: (PhoneFile, Boolean) -> Unit = { file, share ->
         runCatching {
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file.file())
-            val mime = MimeTypes.mime(file.extension).let { if (file.extension == "ppt") "application/vnd.ms-powerpoint" else it }
+            val mime = MimeTypes.mime(file.extension)
             val intent = if (share) Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri)
             else Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -544,7 +544,7 @@ fun HomeScreen(
             onView = { chosen ->
                 library.files.firstOrNull { it.path == chosen.absolutePath }?.let { file ->
                     // Anything Kite cannot take in goes to another app.
-                    if (file.canOpen && file.sizeBytes <= com.kiteoffice.core.document.Limits.MAX_DOCUMENT_BYTES) viewModel.openPhoneFile(file, onOpenDocument)
+                    if (file.sizeBytes <= com.kiteoffice.core.document.Limits.MAX_DOCUMENT_BYTES) viewModel.openPhoneFile(file, onOpenDocument)
                     else sendPhoneFile(file, false)
                 }
             },

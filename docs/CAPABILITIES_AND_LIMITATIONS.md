@@ -8,7 +8,7 @@
 | ODT, ODS, ODP | yes | yes | Saving keeps the basics and drops some content and styling |
 | RTF, TXT, MD, CSV, TSV | yes | yes | Plain content |
 | PDF | yes | yes | Markup, pages and forms; the text itself cannot be rewritten |
-| DOC, XLS, PPT | no | no | Kite offers to open them in another app |
+| DOC, XLS, PPT | yes | no | Office 97-2003 files are opened as a new DOCX, XLSX or PPTX copy: text, cell values, number formats, merged cells and slide text. Pictures, charts, most formatting and formulas (last results are kept) are not carried over; password-protected and Office 95 files are refused. The original is never changed |
 
 Files from the phone are edited as a copy inside Kite. "Save my changes to the original" writes them back, and Kite offers it when you return from an edited file. Files on the phone can also be renamed and deleted.
 
