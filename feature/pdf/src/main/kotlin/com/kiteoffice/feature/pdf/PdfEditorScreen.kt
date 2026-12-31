@@ -1,5 +1,7 @@
 package com.kiteoffice.feature.pdf
 
+import androidx.compose.material.icons.rounded.PlayArrow
+import com.kiteoffice.core.design.PlayPages
 import com.kiteoffice.core.design.Links
 import com.kiteoffice.core.design.LinkDialog
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -317,6 +319,14 @@ fun PdfEditorScreen(
             if (!said) controller.showStatus("There is no text to read from here on. Scanned pages can be made searchable in Tools.")
         }
     }
+    var playing by remember { mutableStateOf(false) }
+    if (playing) PlayPages(
+        count = controller.pages.size,
+        start = controller.currentPageIndex,
+        render = { page, width -> controller.renderer.renderPage(page, width) },
+        textOf = controller::textOf,
+        onDismiss = { page -> playing = false; scope.launch { listState.scrollToItem(page) } },
+    )
     var askToSave by remember { mutableStateOf(false) }
     val leave: () -> Unit = { if (controller.pendingAnnotations.isNotEmpty()) askToSave = true else onBack() }
     // Back closes what is open before it leaves the PDF.
@@ -709,6 +719,13 @@ fun PdfEditorScreen(
                         null
                     },
                 ) {
+                    EditorToolToggle(
+                        icon = Icons.Rounded.PlayArrow,
+                        label = "Play",
+                        selected = false,
+                        onClick = { reader.stop(); playing = true },
+                        accentColor = PdfRed,
+                    )
                     EditorToolToggle(
                         icon = Icons.Rounded.PanTool,
                         label = "View",

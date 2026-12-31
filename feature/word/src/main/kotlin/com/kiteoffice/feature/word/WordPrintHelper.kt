@@ -115,6 +115,9 @@ internal object WordPrintHelper {
             }
         }
 
+        /** The blocks that have something on page [i], in reading order. */
+        fun blocksOn(i: Int): List<String> = items(i).mapNotNull { it.block }.distinct()
+
         fun places(block: String): List<Place> = buildList {
             for (i in 0 until count) each(i) { item, top ->
                 if (item.block == block) add(if (item is Item.Picture) Place(i, p.margin + item.x, top, p.margin + item.x + item.width, top + item.tall) else Place(i, p.margin, top, width - p.margin, top + item.height))

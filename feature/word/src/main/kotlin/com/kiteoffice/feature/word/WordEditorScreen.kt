@@ -1,5 +1,12 @@
 package com.kiteoffice.feature.word
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
+import androidx.compose.runtime.produceState
+import androidx.compose.material.icons.rounded.PlayArrow
+import com.kiteoffice.core.design.PlayPages
 import com.kiteoffice.core.design.ReadAloud
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.rounded.PhoneAndroid
@@ -231,6 +238,36 @@ fun WordEditorScreen(
     val listState = rememberLazyListState()
 
     var isReadMode by remember { mutableStateOf(false) }
+    var playing by remember { mutableStateOf(false) }
+    if (playing) {
+        val document = state.document
+        val pages by produceState<WordPrintHelper.Pages?>(null, document) {
+            value = withContext(Dispatchers.Default) { WordPrintHelper.pages(document, state.effectiveHeaderText, state.effectiveFooterText, state.showPageNumbers, state.meta.lineSpacing.multiplier, state.meta.pageBreakIds, WordPrintHelper.Cache()) }
+        }
+        pages?.let { laid ->
+            // Pages share their picture cache, so they are drawn one at a time.
+            val drawing = remember(laid) { Mutex() }
+            PlayPages(
+                count = laid.count,
+                start = 0,
+                render = { page, width ->
+                    drawing.withLock {
+                        withContext(Dispatchers.Default) {
+                            val k = width.toFloat() / laid.width
+                            android.graphics.Bitmap.createBitmap(width, (laid.height * k).toInt(), android.graphics.Bitmap.Config.ARGB_8888).also { bitmap ->
+                                val canvas = android.graphics.Canvas(bitmap)
+                                canvas.drawColor(android.graphics.Color.WHITE)
+                                canvas.scale(k, k)
+                                laid.draw(canvas, page)
+                            }
+                        }
+                    }
+                },
+                textOf = { page -> val on = laid.blocksOn(page).toSet(); document.blocks.filter { it.id in on }.joinToString("\n") { it.text } },
+                onDismiss = { playing = false },
+            )
+        }
+    }
     var showFindBar by remember { mutableStateOf(false) }
     var showReplaceRow by remember { mutableStateOf(true) }
     var toolsExpanded by remember { mutableStateOf(false) }
@@ -424,6 +461,7 @@ fun WordEditorScreen(
                             onToggleReadMode = { showOverflow = false; toggleReadMode() },
                             desktopView = state.desktopView,
                             onToggleDesktopView = { focusManager.clearFocus(); state.toggleDesktopView() },
+                            onPlay = { focusManager.clearFocus(); playing = true },
                             onOpenTabs = { showFileTabsOverlay = true },
                             onShare = { showShareAsSheet = true },
                             onOpenOverflow = { showOverflow = true },
@@ -1070,6 +1108,7 @@ private fun WordTopBar(
     onToggleReadMode: () -> Unit,
     desktopView: Boolean,
     onToggleDesktopView: () -> Unit,
+    onPlay: () -> Unit,
     onOpenTabs: () -> Unit,
     onShare: () -> Unit,
     onOpenOverflow: () -> Unit,
@@ -1153,6 +1192,11 @@ private fun WordTopBar(
                 Box {
                     TopBarIcon(Icons.Rounded.MoreVert, "More options", onOpenOverflow)
                     DropdownMenu(expanded = showOverflow, onDismissRequest = onDismissOverflow) {
+                        DropdownMenuItem(
+                            text = { Text("Play") },
+                            leadingIcon = { Icon(Icons.Rounded.PlayArrow, null, Modifier.size(19.dp)) },
+                            onClick = { onDismissOverflow(); onPlay() },
+                        )
                         DropdownMenuItem(
                             text = { Text("Read only") },
                             leadingIcon = { Icon(Icons.Rounded.Visibility, null, Modifier.size(19.dp)) },
