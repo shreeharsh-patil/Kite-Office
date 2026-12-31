@@ -143,16 +143,14 @@ fun KiteToolTile(icon: ImageVector, label: String, onClick: () -> Unit, modifier
     Column(
         modifier
             .kitePressable(shape, onClick = onClick)
-            .background(cs.surface)
-            .border(1.dp, cs.outlineVariant, shape)
-            .heightIn(min = 104.dp)
-            .padding(horizontal = 8.dp, vertical = 14.dp),
+            .heightIn(min = 92.dp)
+            .padding(horizontal = 2.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(cs.background), contentAlignment = Alignment.Center) {
-            Icon(icon, null, Modifier.size(21.dp), tint = tint)
+        Box(Modifier.size(52.dp).clip(RoundedCornerShape(17.dp)).background(cs.surface).border(1.dp, cs.outlineVariant, RoundedCornerShape(17.dp)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(23.dp), tint = tint)
         }
-        Spacer(Modifier.height(9.dp))
+        Spacer(Modifier.height(7.dp))
         Text(
             label,
             style = MaterialTheme.typography.labelMedium,

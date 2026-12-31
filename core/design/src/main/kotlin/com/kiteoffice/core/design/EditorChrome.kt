@@ -1,5 +1,6 @@
 package com.kiteoffice.core.design
 
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.rounded.Tune
@@ -127,9 +128,10 @@ fun EditorTabCountIcon(
     }
 }
 
-/** Compact 50dp top bar for document read mode: Edit left, optional GridView, `[N]` tabs, Close right. */
+/** Top bar for reading: back and the file name on the left like every other bar, Edit as the main action on the right. */
 @Composable
 fun EditorReadTopBar(
+    title: String,
     onEdit: () -> Unit,
     tabCount: Int,
     onOpenTabs: () -> Unit,
@@ -140,68 +142,18 @@ fun EditorReadTopBar(
     barColor: Color = DarkSurface,
 ) {
     val onBar = if (barColor.luminance() < 0.5f) Color(0xFFF1F1EE) else Ink
-    Surface(
-        color = barColor,
-        contentColor = onBar,
-        modifier = modifier.fillMaxWidth(),
-    ) {
+    Surface(color = barColor, contentColor = onBar, modifier = modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .fillMaxWidth()
-                    .height(50.dp)
-                    .padding(horizontal = 8.dp),
+                Modifier.windowInsetsPadding(WindowInsets.statusBars).fillMaxWidth().height(56.dp).padding(start = 4.dp, end = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onEdit)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = editLabel,
-                        fontFamily = Manrope,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = onBar,
-                        maxLines = 1,
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-                if (onThumbnails != null) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .clickable(onClick = onThumbnails),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.GridView,
-                            contentDescription = "Thumbnails",
-                            tint = onBar,
-                            modifier = Modifier.size(21.dp),
-                        )
-                    }
-                }
+                KiteIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onClose, tint = onBar)
+                Text(title, style = MaterialTheme.typography.titleSmall, color = onBar, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 4.dp))
+                if (onThumbnails != null) KiteIconButton(Icons.Rounded.GridView, "Overview", onThumbnails, tint = onBar)
                 EditorTabCountIcon(count = tabCount, onClick = onOpenTabs, tint = onBar)
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onClose),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Close",
-                        tint = onBar,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
+                Spacer(Modifier.width(6.dp))
+                KiteButton(editLabel, onEdit, container = onBar, content = barColor, compact = true)
             }
             HorizontalDivider(thickness = 0.5.dp, color = onBar.copy(alpha = 0.08f))
         }
@@ -854,7 +806,7 @@ fun ShareAsOptionsSheet(
                             EditorSheetMenuRow(Icons.Rounded.PictureAsPdf, "PDF document", onExportPdf)
                         }
                         if (onExportAlternate != null) {
-                            EditorSheetMenuRow(Icons.Rounded.SwapHoriz, alternateLabel ?: "Export Alternate Format", onExportAlternate)
+                            EditorSheetMenuRow(Icons.Rounded.SwapHoriz, alternateLabel ?: "Another format", onExportAlternate)
                         }
                         if (onPrint != null) {
                             EditorSheetMenuRow(Icons.Rounded.Print, "Print", onPrint)

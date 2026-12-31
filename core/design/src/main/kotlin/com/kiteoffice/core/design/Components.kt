@@ -1,5 +1,7 @@
 package com.kiteoffice.core.design
 
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import android.graphics.Bitmap
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.heightIn
@@ -242,6 +244,7 @@ fun EmptyState(icon: ImageVector, title: String, message: String, modifier: Modi
 }
 
 /** Editor action dock: a floating plate with the tools toggle, scrollable quick actions and keyboard dismiss. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditorBottomDock(
     toolsActive: Boolean,
@@ -303,7 +306,8 @@ fun EditorBottomDock(
                         .background(Brush.horizontalGradient(listOf(Color.Transparent, cs.surface))),
                 )
             }
-            if (onDismissKeyboard != null) {
+            // Only there while a keyboard is open.
+            if (onDismissKeyboard != null && WindowInsets.isImeVisible) {
                 Box(Modifier.width(1.dp).height(24.dp).background(cs.outlineVariant))
                 KiteIconButton(Icons.Rounded.KeyboardHide, "Hide keyboard", onDismissKeyboard, tint = cs.onSurfaceVariant)
             }
