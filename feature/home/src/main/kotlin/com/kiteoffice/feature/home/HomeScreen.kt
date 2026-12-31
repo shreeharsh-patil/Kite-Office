@@ -252,6 +252,7 @@ fun HomeScreen(
         }.onFailure { Toast.makeText(context, "Could not hand over ${file.name}", Toast.LENGTH_SHORT).show() }
     }
 
+    var showDuplicates by rememberSaveable { mutableStateOf(false) }
     val startTool: (String) -> Unit = { key ->
         when (key) {
             "camera" -> startScan()
@@ -271,6 +272,7 @@ fun HomeScreen(
             "protect" -> activePdfTool = PdfToolKind.PROTECT
             "unlock" -> activePdfTool = PdfToolKind.UNLOCK
             "convert" -> showDocConverterDialog = true
+            "duplicates" -> showDuplicates = true
             "insight" -> { viewModel.consumePdfInsightResult(); showPdfInsightsDialog = true }
         }
     }
@@ -524,6 +526,21 @@ fun HomeScreen(
             title = { Text(file.name) },
             text = { Text("${TextFormats.bytes(file.sizeBytes)}\nChanged ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.modifiedAt))}\n\n${file.path}") },
             confirmButton = { TextButton(onClick = { phoneDetails = null }) { Text("Close") } },
+        )
+    }
+
+    if (showDuplicates) {
+        DuplicatesScreen(
+            hasAccess = library.hasAccess,
+            scanning = library.scanning,
+            fileCount = library.files.size,
+            onAllowAccess = allowAccess,
+            find = viewModel::findDuplicates,
+            binItems = viewModel::binItems,
+            moveToBin = viewModel::moveDuplicatesToBin,
+            restore = viewModel::restoreFromBin,
+            emptyBin = viewModel::emptyBin,
+            onDismiss = { showDuplicates = false },
         )
     }
 

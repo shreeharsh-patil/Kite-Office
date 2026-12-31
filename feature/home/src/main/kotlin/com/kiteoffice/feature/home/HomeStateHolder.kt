@@ -321,6 +321,58 @@ class HomeViewModel(
         "${file.name} deleted"
     }
 
+    // ---- Duplicate files -----------------------------------------------------------------------
+
+    private fun bins() = PhoneStorage.roots(appContext).map { DuplicateBin(it) }
+
+    suspend fun findDuplicates(onProgress: (Int, Int) -> Unit): List<DuplicateGroup> = withContext(Dispatchers.IO) {
+        val job = coroutineContext[Job]
+        val documents = _library.value.files.filterNot { PhoneStorage.matches(it.extension, FileFilter.OTHER) }.map { it.file() }
+        Duplicates.find(documents, isActive = { job?.isActive != false }, onProgress = onProgress)
+    }
+
+    suspend fun binItems(): List<Binned> = withContext(Dispatchers.IO) { bins().flatMap { it.removeOlderThan(30); it.items() } }
+
+    suspend fun moveDuplicatesToBin(groups: List<DuplicateGroup>, chosen: Set<String>): String {
+        val roots = PhoneStorage.roots(appContext)
+        val moved = withContext(Dispatchers.IO) {
+            Duplicates.safeToRemove(groups, chosen).filter { file ->
+                val root = roots.firstOrNull { file.absolutePath.startsWith(it.absolutePath + "/") }
+                root != null && DuplicateBin(root).put(file)
+            }.map { it.absolutePath }
+        }
+        // Kite's own copy of a file that just left would otherwise show up as a new document. Edited copies stay.
+        val unedited = moved.mapNotNull { path ->
+            val link = _library.value.links[path] ?: return@mapNotNull null
+            repository.find(link.documentId)?.takeIf { it.modifiedAt <= link.copyModifiedAt + 1000 }
+        }
+        runCatching {
+            unedited.forEach { store.delete(it.fileName) }
+            repository.removeMany(unedited)
+        }
+        _library.update { lib -> lib.copy(files = lib.files.filterNot { it.path in moved }, links = lib.links - moved.toSet()) }
+        preferences.savePhoneLinks(_library.value.links)
+        if (moved.isNotEmpty()) MediaScannerConnection.scanFile(appContext, moved.toTypedArray(), null, null)
+        val left = chosen.size - moved.size
+        return "Moved ${moved.size} to the bin" + if (left > 0) ". $left were left alone because they changed or could not be moved." else ""
+    }
+
+    suspend fun restoreFromBin(items: List<Binned>): String {
+        val back = withContext(Dispatchers.IO) {
+            val all = bins()
+            items.mapNotNull { item -> all.firstOrNull { bin -> bin.items().any { it.stored == item.stored } }?.restore(item)?.absolutePath }
+        }
+        if (back.isNotEmpty()) MediaScannerConnection.scanFile(appContext, back.toTypedArray(), null, null)
+        refreshLibrary(force = true)
+        return "Restored ${back.size} of ${items.size}"
+    }
+
+    suspend fun emptyBin(items: List<Binned>): String = withContext(Dispatchers.IO) {
+        val chosen = items.map { it.stored }.toSet()
+        bins().forEach { bin -> bin.remove(bin.items().filter { it.stored in chosen }) }
+        "Bin emptied"
+    }
+
     private fun changePhone(problem: String, work: () -> String?) {
         viewModelScope.launch {
             runCatching { withContext(Dispatchers.IO) { work().also { preferences.savePhoneLinks(_library.value.links) } } }

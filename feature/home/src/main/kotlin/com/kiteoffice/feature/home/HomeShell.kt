@@ -5,6 +5,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ManageSearch
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material.icons.outlined.BrandingWatermark
+import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.Compress
 import androidx.compose.material.icons.outlined.FormatListNumbered
 import androidx.compose.material.icons.outlined.Article
@@ -669,6 +670,9 @@ internal object ToolIndex {
             ToolEntry("rotate", "Rotate", Icons.Outlined.RotateRight),
             ToolEntry("numbers", "Page numbers", Icons.Outlined.FormatListNumbered),
             ToolEntry("compress", "Make smaller", Icons.Outlined.Compress),
+        ),
+        "Tidy up" to listOf(
+            ToolEntry("duplicates", "Free up space", Icons.Outlined.CleaningServices),
         ),
         "Sign and protect" to listOf(
             ToolEntry("sign", "Sign and fill", Icons.Outlined.Draw),
