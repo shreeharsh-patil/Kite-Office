@@ -67,7 +67,7 @@
         <li>Highlight, freehand ink, sticky notes, image signatures, and AcroForm fields</li>
         <li>Merge, split, rotate, extract, reorder, watermark, page numbers, compress</li>
         <li>AES-256 protect/unlock, images-to-PDF, PDF-to-PNG, and PDF-to-Word export</li>
-        <li>Document scanner with on-device Latin-script text recognition into searchable PDFs</li>
+        <li>Document scanner that finds the page and takes the picture by itself, with on-device Latin-script text recognition into searchable PDFs</li>
       </ul>
     </td>
   </tr>
@@ -228,7 +228,7 @@ sequenceDiagram
 - **No WebView attack surface:** Every document view and editor is rendered with native Jetpack Compose and Android `Canvas` / `PdfRenderer`.
 - **XXE & ZIP-bomb defenses:** `SafeXml` disables DOCTYPE declarations and external entities; `ZipIo` caps extraction at 4,000 entries, 24 MB per entry, and 160 MB total; SAF imports are capped at 64 MB.
 - **Crash-safe persistence:** Edits flush to a same-directory temporary file with `fsync` before atomic rename, paired with SHA-256 file fingerprinting and automatic recovery drafts.
-- **Google Play note:** `MANAGE_EXTERNAL_STORAGE` is declared solely so users can browse and open existing local documents on Android 11+. Google's document scanner downloads its Play services module on first use outside Kite's own process.
+- **Google Play note:** `MANAGE_EXTERNAL_STORAGE` is declared solely so users can browse and open existing local documents on Android 11+. The scanner is Kite's own and needs only the camera permission.
 
 ---
 
@@ -241,7 +241,7 @@ sequenceDiagram
 | **Build System** | Android Gradle Plugin `8.10.1` · Gradle `8.13` · KSP `2.1.20-1.0.32` |
 | **SDK Targets** | `minSdk 26` (Android 8.0) · `compileSdk 36` · `targetSdk 36` · ABIs: `arm64-v8a`, `armeabi-v7a`, `x86_64` |
 | **Persistence** | AndroidX Room `2.7.1` · Atomic local workspace storage |
-| **PDF & Scanning** | Android `PdfRenderer` · `pdfbox-android 2.0.27.0` · Google ML Kit Text Recognition & Document Scanner |
+| **PDF & Scanning** | Android `PdfRenderer` · `pdfbox-android 2.0.27.0` · CameraX 1.5.3 with Kite's own page finder · Google ML Kit Text Recognition |
 | **Typography** | Manrope & Newsreader (SIL Open Font License 1.1) |
 
 ---

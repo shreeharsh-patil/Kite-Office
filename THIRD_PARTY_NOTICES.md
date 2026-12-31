@@ -32,6 +32,7 @@ Licensed under the **Apache License, Version 2.0** (`https://www.apache.org/lice
 | **AndroidX Lifecycle Runtime Compose** (`androidx.lifecycle:lifecycle-runtime-compose`) | `2.9.0` | `:app`, all `:feature:*` | The Android Open Source Project |
 | **AndroidX Lifecycle ViewModel Compose** (`androidx.lifecycle:lifecycle-viewmodel-compose`) | `2.9.0` | `:app`, all `:feature:*` | The Android Open Source Project |
 | **AndroidX Core KTX** (`androidx.core:core-ktx`) | `1.16.0` | `:app`, `:core:design`, `:core:storage` | The Android Open Source Project |
+| **AndroidX CameraX** (`camera-core`, `camera-camera2`, `camera-lifecycle`, `camera-view`) | `1.5.3` | `:feature:home` | The Android Open Source Project |
 | **AndroidX Room** (`room-runtime`, `room-ktx`, `ksp` `room-compiler`) | `2.7.1` | `:core:data` | The Android Open Source Project |
 | **PDFBox-Android** (`com.tom-roush:pdfbox-android`) | `2.0.27.0` | `:engine:pdf` | Tom Roush / The Apache Software Foundation |
 
@@ -76,7 +77,7 @@ Bundled font binaries live in `D:\wps\core\design\src\main\res\font\`; their ful
 
 ## 5. Google ML Kit
 
-`com.google.mlkit:text-recognition` and `com.google.android.gms:play-services-mlkit-document-scanner` are used under the [ML Kit terms](https://developers.google.com/ml-kit/terms). They are proprietary Google libraries.
+`com.google.mlkit:text-recognition` is used under the [ML Kit terms](https://developers.google.com/ml-kit/terms). It is a proprietary Google library.
 
 ## 6. Texts inside the app
 
