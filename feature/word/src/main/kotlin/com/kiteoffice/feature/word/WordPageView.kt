@@ -277,7 +277,7 @@ private fun EditCard(state: WordEditorState, id: String, onReplacePicture: () ->
     Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
         Column {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(verticalAlignment = Alignment.Top) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f).heightIn(max = 190.dp).verticalScroll(rememberScrollState()).padding(start = 16.dp, top = 10.dp, bottom = 10.dp)) {
                     key(block.id) {
                         val image = state.document.imageFor(block)

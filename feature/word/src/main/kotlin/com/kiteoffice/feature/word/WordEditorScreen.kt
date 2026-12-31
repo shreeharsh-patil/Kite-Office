@@ -1,5 +1,7 @@
 package com.kiteoffice.feature.word
 
+import com.kiteoffice.core.design.ReadAloud
+import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.foundation.lazy.LazyListState
@@ -340,6 +342,20 @@ fun WordEditorScreen(
         }
     }
 
+    // Back closes what is open before it leaves the document.
+    BackHandler {
+        when {
+            showFileTabsOverlay -> showFileTabsOverlay = false
+            showReadToolsDrawer -> showReadToolsDrawer = false
+            showQuickColors -> showQuickColors = false
+            toolsExpanded -> toolsExpanded = false
+            showFindBar -> { showFindBar = false; state.findQuery = "" }
+            state.selectedBlockId != null && state.selectedBlock?.imageId != null -> state.selectedBlockId = null
+            isReadMode -> { showOutlineSheet = false; isReadMode = false }
+            else -> { saveIfDirtyOnLeave(); onBack() }
+        }
+    }
+
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val isExpanded = maxWidth >= 840.dp
 
@@ -363,6 +379,7 @@ fun WordEditorScreen(
                 Column(Modifier.fillMaxWidth()) {
                     if (isReadMode) {
                         EditorReadTopBar(
+                            title = displayName,
                             onEdit = {
                                 showReadToolsDrawer = false
                                 isReadMode = false
@@ -427,10 +444,6 @@ fun WordEditorScreen(
                             onPageSetup = {
                                 showOverflow = false
                                 showPageSetup = true
-                            },
-                            onAssistant = {
-                                showOverflow = false
-                                openToolSection(WordToolTab.REVIEW)
                             },
                             onExport = {
                                 showOverflow = false
@@ -585,7 +598,6 @@ fun WordEditorScreen(
                                 accentColor = DocInk,
                                 enabled = canStyleText,
                             )
-                            EditorToolToggle(Icons.Rounded.Image, "Picture", false, { pickPictures.launch(images) }, DocInk)
                             EditorToolToggle(
                                 icon = Icons.Rounded.FormatColorText,
                                 label = "Color",
@@ -617,6 +629,7 @@ fun WordEditorScreen(
                                 onClick = state::cycleBlockAlignment,
                                 accentColor = DocInk,
                             )
+                            EditorToolToggle(Icons.Rounded.Image, "Picture", false, { pickPictures.launch(images) }, DocInk)
                             EditorToolToggle(Icons.AutoMirrored.Rounded.FormatIndentIncrease, "Indent", false, { state.changeIndent(1) }, DocInk, enabled = isParagraph)
                             EditorToolToggle(Icons.AutoMirrored.Rounded.FormatIndentDecrease, "Outdent", false, { state.changeIndent(-1) }, DocInk, enabled = isParagraph && (state.selectedBlock?.indent ?: 0) > 0)
                         }
@@ -953,11 +966,15 @@ fun WordEditorScreen(
                 showShareAsSheet = false
                 state.exportPdfAndShare(onShare)
             },
+            onExportImages = {
+                showShareAsSheet = false
+                state.sharePicture(onShare)
+            },
             onExportAlternate = {
                 showShareAsSheet = false
                 showExportSheet = true
             },
-            alternateLabel = "Export Other Format (DOCX / ODT / MD / TXT)",
+            alternateLabel = "Another format (Word, ODT, Markdown, text)",
             onPrint = {
                 showShareAsSheet = false
                 state.printDocument()
@@ -1061,7 +1078,6 @@ private fun WordTopBar(
     onOutline: () -> Unit,
     onWordCount: () -> Unit,
     onPageSetup: () -> Unit,
-    onAssistant: () -> Unit,
     onExport: () -> Unit,
     onRename: () -> Unit,
     onSaveNow: () -> Unit,
@@ -1143,7 +1159,7 @@ private fun WordTopBar(
                             onClick = onToggleReadMode,
                         )
                         DropdownMenuItem(
-                            text = { Text("Find & Replace") },
+                            text = { Text("Find and replace") },
                             leadingIcon = { Icon(Icons.Rounded.FindReplace, null, Modifier.size(19.dp)) },
                             onClick = onFind,
                         )
@@ -1153,19 +1169,14 @@ private fun WordTopBar(
                             onClick = onOutline,
                         )
                         DropdownMenuItem(
-                            text = { Text("Word Count") },
+                            text = { Text("Word count") },
                             leadingIcon = { Icon(Icons.Rounded.Analytics, null, Modifier.size(19.dp)) },
                             onClick = onWordCount,
                         )
                         DropdownMenuItem(
-                            text = { Text("Page Setup") },
+                            text = { Text("Page setup") },
                             leadingIcon = { Icon(Icons.Rounded.Settings, null, Modifier.size(19.dp)) },
                             onClick = onPageSetup,
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Local Assistant") },
-                            leadingIcon = { Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(19.dp)) },
-                            onClick = onAssistant,
                         )
                         DropdownMenuItem(
                             text = { Text("Export") },
@@ -1174,7 +1185,7 @@ private fun WordTopBar(
                         )
                         if (!isReadMode) {
                             DropdownMenuItem(
-                                text = { Text("Save Now") },
+                                text = { Text("Save now") },
                                 leadingIcon = { Icon(Icons.Rounded.Save, null, Modifier.size(19.dp)) },
                                 onClick = onSaveNow,
                             )
@@ -1187,7 +1198,7 @@ private fun WordTopBar(
                         if (hasRecoveryDraft) {
                             HorizontalDivider()
                             DropdownMenuItem(
-                                text = { Text("Recover Draft", color = DocInk, fontWeight = FontWeight.SemiBold) },
+                                text = { Text("Recover draft", color = DocInk, fontWeight = FontWeight.SemiBold) },
                                 leadingIcon = { Icon(Icons.Rounded.Restore, null, Modifier.size(19.dp), tint = DocInk) },
                                 onClick = onRecoverDraft,
                             )
@@ -1270,12 +1281,12 @@ private fun WordReadToolsDrawer(
                         )
                         EditorSheetMenuRow(
                             icon = Icons.Rounded.SaveAlt,
-                            label = "Save As",
+                            label = "Save as",
                             onClick = onSaveAs,
                         )
                         EditorSheetMenuRow(
                             icon = Icons.Rounded.Share,
-                            label = "Share as Options",
+                            label = "Share",
                             onClick = onShareOptions,
                         )
                         EditorSheetMenuRow(
@@ -1285,13 +1296,13 @@ private fun WordReadToolsDrawer(
                         )
                         EditorSheetMenuRow(
                             icon = Icons.Rounded.Analytics,
-                            label = "Word Count",
+                            label = "Word count",
                             trailingText = "${state.words} words",
                             onClick = onWordCount,
                         )
                         EditorSheetMenuRow(
                             icon = Icons.Rounded.Info,
-                            label = "File Info",
+                            label = "Details",
                             onClick = onFileInfo,
                         )
                     } else {

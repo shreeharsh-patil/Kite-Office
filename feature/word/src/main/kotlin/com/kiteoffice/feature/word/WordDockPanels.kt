@@ -1,5 +1,6 @@
 package com.kiteoffice.feature.word
 
+import com.kiteoffice.core.design.ReadAloud
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -245,7 +246,7 @@ private fun WordHomeToolTab(state: WordEditorState) {
     }
 
     // Font size stepper + B / I / U
-    PanelSectionLabel("Font & Style")
+    PanelSectionLabel("Font and style")
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         verticalAlignment = Alignment.CenterVertically,
@@ -320,7 +321,7 @@ private fun WordHomeToolTab(state: WordEditorState) {
     }
 
     // Text color swatch row
-    PanelSectionLabel("Text Color")
+    PanelSectionLabel("Text color")
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         WordTextPalette.forEach { (name, argb) ->
             ColorSwatch(
@@ -381,7 +382,7 @@ private fun WordHomeToolTab(state: WordEditorState) {
     }
 
     // Paragraph & line spacing
-    PanelSectionLabel("Line & Paragraph Spacing")
+    PanelSectionLabel("Line and paragraph spacing")
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         WordParagraphSpacing.entries.forEach { sp ->
             AccentChip(sp.label, selected = state.meta.spacing == sp, onClick = { state.setParagraphSpacing(sp) })
@@ -399,7 +400,7 @@ private fun WordHomeToolTab(state: WordEditorState) {
     }
 
     // Block actions
-    PanelSectionLabel("Block Actions")
+    PanelSectionLabel("Block actions")
     val selId = state.selectedBlockId
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         EditorToolToggle(
@@ -446,7 +447,7 @@ private fun WordInsertToolTab(state: WordEditorState, onInsertPicture: () -> Uni
     var showTableSizes by remember { mutableStateOf(false) }
     val selectedTable = state.selectedTable
 
-    PanelSectionLabel("Content Blocks")
+    PanelSectionLabel("Content blocks")
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             InsertGridButton(Icons.AutoMirrored.Rounded.Notes, "Paragraph", Modifier.weight(1f)) {
@@ -461,13 +462,13 @@ private fun WordInsertToolTab(state: WordEditorState, onInsertPicture: () -> Uni
             InsertGridButton(Icons.Rounded.Image, "Picture", Modifier.weight(1f), onClick = onInsertPicture)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            InsertGridButton(Icons.AutoMirrored.Rounded.FormatListBulleted, "Bullet List", Modifier.weight(1f)) {
+            InsertGridButton(Icons.AutoMirrored.Rounded.FormatListBulleted, "Bulleted list", Modifier.weight(1f)) {
                 state.addBlock(BlockStyle.BULLET)
             }
             InsertGridButton(Icons.Rounded.FormatListNumbered, "Numbered", Modifier.weight(1f)) {
                 state.addBlock(BlockStyle.NUMBERED)
             }
-            InsertGridButton(Icons.Rounded.InsertPageBreak, "Page Break", Modifier.weight(1f)) {
+            InsertGridButton(Icons.Rounded.InsertPageBreak, "Page break", Modifier.weight(1f)) {
                 state.insertPageBreak()
             }
             InsertGridButton(
@@ -482,7 +483,7 @@ private fun WordInsertToolTab(state: WordEditorState, onInsertPicture: () -> Uni
     }
 
     if (showTableSizes) {
-        PanelSectionLabel("New Table Size")
+        PanelSectionLabel("New table size")
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(2 to 2, 3 to 3, 4 to 3, 5 to 4, 8 to 5).forEach { (r, c) ->
                 AccentChip("${r}×${c}", selected = false, onClick = {
@@ -501,7 +502,7 @@ private fun WordInsertToolTab(state: WordEditorState, onInsertPicture: () -> Uni
             AccentChip("− Row", selected = false, onClick = { state.deleteTableRow(selectedTable.id) })
             AccentChip("− Column", selected = false, onClick = { state.deleteTableColumn(selectedTable.id) })
             KiteButton(
-                "Remove Table",
+                "Remove table",
                 onClick = { state.deleteTable(selectedTable.id) },
                 container = MaterialTheme.colorScheme.errorContainer,
                 content = MaterialTheme.colorScheme.onErrorContainer,
@@ -521,7 +522,7 @@ private fun WordLayoutToolTab(
     val pageWIn = state.document.pageWidthTwips / 1440f
     val pageHIn = state.document.pageHeightTwips / 1440f
 
-    PanelSectionLabel("Orientation & Paper")
+    PanelSectionLabel("Orientation and paper")
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         EditorToolToggle(
             icon = Icons.Rounded.CropPortrait,
@@ -596,7 +597,7 @@ private fun WordLayoutToolTab(
                 }
                 Text(summary, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Icon(Icons.Rounded.Settings, "Open Page Setup", Modifier.size(18.dp), tint = DocInk)
+            Icon(Icons.Rounded.Settings, "Open page setup", Modifier.size(18.dp), tint = DocInk)
         }
     }
 
@@ -663,7 +664,7 @@ private fun WordReviewToolTab(
 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         KiteButton(
-            text = "Find & Replace",
+            text = "Find and replace",
             icon = Icons.Rounded.FindReplace,
             onClick = onOpenFind,
             container = DocInk,
@@ -672,7 +673,7 @@ private fun WordReviewToolTab(
             modifier = Modifier.weight(1f),
         )
         KiteButton(
-            text = "Full Stats",
+            text = "Word count",
             icon = Icons.Rounded.Analytics,
             onClick = onOpenStats,
             container = cs.surfaceVariant,
@@ -684,8 +685,6 @@ private fun WordReviewToolTab(
 
     HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant)
     WordOutlinePanel(state = state, onJumpToBlock = onJumpToBlock)
-    HorizontalDivider(thickness = 0.5.dp, color = cs.outlineVariant)
-    WordAssistantPanel(state = state, embedded = true)
 }
 
 @Composable
@@ -699,7 +698,7 @@ private fun WordFileToolTab(
     val cs = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         KiteButton(
-            text = "Save Now",
+            text = "Save now",
             icon = Icons.Rounded.Save,
             onClick = { state.saveNow(silent = false) },
             container = DocInk,
@@ -748,7 +747,7 @@ private fun WordFileToolTab(
         color = cs.onSurfaceVariant,
     )
 
-    PanelSectionLabel("Export As")
+    PanelSectionLabel("Export as")
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         WordExportFormats.forEach { (ext, title, detail) ->
             Surface(

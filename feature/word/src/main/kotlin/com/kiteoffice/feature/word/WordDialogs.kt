@@ -252,76 +252,6 @@ internal fun WordOutlinePanel(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun WordAssistantPanel(
-    state: WordEditorState,
-    modifier: Modifier = Modifier,
-    embedded: Boolean = false,
-) {
-    val clipboard = LocalClipboardManager.current
-    Column(
-        modifier = if (embedded) modifier.fillMaxWidth() else modifier.verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(17.dp), tint = DocInk)
-            Text("Local Assistant", style = MaterialTheme.typography.titleSmall)
-            KiteBadge("Offline", color = DocInk.copy(alpha = 0.14f), contentColor = DocInk)
-        }
-        Text(
-            "Picks out key sentences and trims filler words on this phone. It does not write new text.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AccentChip("Whole doc", selected = state.assistantScopeAll, onClick = { state.assistantScopeAll = true })
-            AccentChip("Selected block", selected = !state.assistantScopeAll, onClick = { state.assistantScopeAll = false })
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            WordAssistantMode.entries.forEach { mode ->
-                AccentChip(mode.label, selected = state.assistantMode == mode, onClick = { state.runAssistant(mode) })
-            }
-        }
-        if (state.assistantOutput.isNotBlank()) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Text(
-                    state.assistantOutput,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.fillMaxWidth().padding(12.dp),
-                )
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                KiteButton("Insert", onClick = { state.insertAssistantOutput() }, container = DocInk, content = Color.White, compact = true)
-                if (!state.assistantScopeAll && state.selectedBlock?.tableId == null) {
-                    KiteButton(
-                        "Replace block",
-                        onClick = { state.applyTightenToSelectionOrDocument() },
-                        container = DocInk.copy(alpha = 0.14f),
-                        content = DocInk,
-                        compact = true,
-                    )
-                }
-                KiteButton(
-                    "Copy",
-                    onClick = {
-                        clipboard.setText(AnnotatedString(state.assistantOutput))
-                        state.message = "Copied assistant output"
-                    },
-                    container = MaterialTheme.colorScheme.surfaceVariant,
-                    content = MaterialTheme.colorScheme.onSurface,
-                    compact = true,
-                )
-            }
-        }
-    }
-}
-
 @Composable
 internal fun WordFindReplaceSheet(
     state: WordEditorState,
@@ -333,7 +263,7 @@ internal fun WordFindReplaceSheet(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.FindReplace, null, tint = DocInk)
             Spacer(Modifier.width(8.dp))
-            Text("Find & Replace", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text("Find and replace", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             KiteIconButton(Icons.Rounded.Close, "Close", onDismiss)
         }
         OutlinedTextField(
@@ -416,7 +346,7 @@ internal fun WordPageSetupDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Page Setup") },
+        title = { Text("Page setup") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Paper size", style = MaterialTheme.typography.labelLarge)
@@ -521,7 +451,7 @@ internal fun WordStatsDialog(
     )
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Word Count & Stats") },
+        title = { Text("Word count") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 rows.forEachIndexed { idx, (label, value) ->
@@ -551,7 +481,7 @@ internal fun WordRenameDialog(
     val valid = draft.trim().isNotEmpty()
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Rename Document") },
+        title = { Text("Rename document") },
         text = {
             OutlinedTextField(
                 value = draft,
@@ -584,7 +514,7 @@ internal fun WordRecoveryDialog(
     val stamp = draftTime?.let { TextFormats.relativeTime(it) } ?: "recently"
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Recover Unsaved Draft") },
+        title = { Text("Recover unsaved draft") },
         text = {
             Text(
                 "A crash-recovery draft saved $stamp is available on this device. Restore it into the editor, or discard it to keep the last saved file.",
@@ -630,7 +560,7 @@ internal fun WordFileInfoDialog(
     )
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("File Info") },
+        title = { Text("File info") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 rows.forEachIndexed { idx, (label, value) ->
@@ -668,7 +598,7 @@ internal fun WordExportSheet(
     onDismiss: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Export & Share", style = MaterialTheme.typography.titleLarge)
+        Text("Export and share", style = MaterialTheme.typography.titleLarge)
         Text(
             "Choose a format to share or save a copy.",
             style = MaterialTheme.typography.bodySmall,

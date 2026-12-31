@@ -1,5 +1,7 @@
 package com.kiteoffice.feature.word
 
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.onPlaced
 import kotlin.math.roundToInt
 import kotlin.math.abs
 import androidx.compose.ui.semantics.semantics
@@ -164,8 +166,8 @@ internal fun PictureChips(state: WordEditorState, block: WordBlock, image: WordI
         AccentChip("Turn 90\u00B0", selected = false, onClick = { state.beginPictureResize(); state.turnPicture(block.id, image.rotation + 90) })
         AccentChip("Move up", selected = false, onClick = { state.moveBlock(block.id, -1) })
         AccentChip("Move down", selected = false, onClick = { state.moveBlock(block.id, 1) })
-        AccentChip("Full width", selected = false, onClick = { state.beginPictureResize(); state.resizePicture(block.id, 1f) })
-        AccentChip("Half width", selected = false, onClick = { state.beginPictureResize(); state.resizePicture(block.id, .5f) })
+        AccentChip("Full width", selected = false, onClick = { state.beginPictureResize(); state.fitPicture(block.id, 1f) })
+        AccentChip("Half width", selected = false, onClick = { state.beginPictureResize(); state.fitPicture(block.id, .5f) })
         AccentChip("Replace", selected = false, onClick = onReplace)
         AccentChip("Delete", selected = false, onClick = { state.deleteBlock(block.id) })
     }
@@ -179,7 +181,9 @@ internal fun WordPictureRow(state: WordEditorState, block: WordBlock, selected: 
     val editing = selected && !readOnly
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (editing) PictureChips(state, block, image, onReplace)
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // The row also holds the buttons above the picture; dropping counts from the top of the row.
+        val inset = remember { floatArrayOf(0f) }
+        BoxWithConstraints(Modifier.fillMaxWidth().onPlaced { inset[0] = it.positionInParent().y + 6 * density }) {
             val full = constraints.maxWidth.toFloat()
             var drag by remember { mutableStateOf(Offset.Zero) }
             var side by remember { mutableStateOf<Int?>(null) }
@@ -226,7 +230,7 @@ internal fun WordPictureRow(state: WordEditorState, block: WordBlock, selected: 
                             }
                             override fun change(pose: Pose, grip: Grip) {
                                 val f = from ?: return
-                                if (how == Grip.MOVE && grip == Grip.MOVE) { drag = pose.centre - f.centre; move.move(pose.cy) }
+                                if (how == Grip.MOVE && grip == Grip.MOVE) { drag = pose.centre - f.centre; move.move(inset[0] + pose.cy) }
                                 else { heldCentre = pose.centre; state.placePicture(spot.id, share * pose.w / f.w, pose.angle) }
                             }
                             override fun end() {
@@ -383,7 +387,8 @@ internal fun WordBlockReadRow(block: WordBlock, label: String?, spacing: Float, 
 internal fun WordBlockEditorRow(state: WordEditorState, block: WordBlock, selected: Boolean, label: String?, query: String, active: Pair<Int, Int>?, onFocus: () -> Unit) {
     val text = block.text
     var field by remember(block.id) { mutableStateOf(TextFieldValue(text)) }
-    if (field.text != text) field = TextFieldValue(text, TextRange(field.selection.start.coerceIn(0, text.length), field.selection.end.coerceIn(0, text.length)))
+    // Only a change from outside goes into the field; [block] can be a letter behind while someone types quickly.
+    if (field.text != text) state.textNow(block.id)?.takeIf { it != field.text }?.let { now -> field = TextFieldValue(now, TextRange(field.selection.start.coerceIn(0, now.length), field.selection.end.coerceIn(0, now.length))) }
     val requester = remember { FocusRequester() }
     val wanted = state.focusRequest?.takeIf { it.blockId == block.id }
     LaunchedEffect(wanted) {
@@ -463,7 +468,7 @@ internal fun WordTableView(state: WordEditorState, table: WordTable, blockId: St
                                 val styled = remember(cell.runs, paper, ink) { styledText(cell.runs, BlockStyle.BODY, paper, ink, links = readOnly, scale = 13.5f / 11f) }
                                 if (readOnly) { if (cell.text.isNotEmpty() || cell.imageIds.isEmpty()) Text(styled, style = style, modifier = Modifier.fillMaxWidth()) } else if (!cell.mergedAbove) {
                                     var field by remember(table.id, r, c) { mutableStateOf(TextFieldValue(cell.text)) }
-                                    if (field.text != cell.text) field = TextFieldValue(cell.text, TextRange(field.selection.start.coerceIn(0, cell.text.length)))
+                                    if (field.text != cell.text) state.cellNow(table.id, r, c)?.takeIf { it != field.text }?.let { now -> field = TextFieldValue(now, TextRange(field.selection.start.coerceIn(0, now.length))) }
                                     val requester = remember { FocusRequester() }
                                     val wanted = state.cellFocus == WordCell(table.id, r, c)
                                     LaunchedEffect(wanted) { if (wanted) { field = field.copy(selection = TextRange(field.text.length)); requester.requestFocus(); state.cellFocus = null } }

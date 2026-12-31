@@ -1,5 +1,6 @@
 package com.kiteoffice.feature.word
 
+import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.snapshotFlow
 import android.content.Context
@@ -18,7 +19,6 @@ import com.kiteoffice.core.storage.PictureImport
 import com.kiteoffice.core.storage.WorkspaceStore
 import com.kiteoffice.engine.office.BlockAlignment
 import com.kiteoffice.engine.office.BlockStyle
-import com.kiteoffice.engine.office.LocalAssistant
 import com.kiteoffice.engine.office.TextRun
 import com.kiteoffice.engine.office.TextScript
 import com.kiteoffice.engine.office.WordBlock
@@ -71,12 +71,7 @@ enum class WordPagePreset(val label: String, val widthTwips: Int, val heightTwip
     A4("A4", 11906, 16838),
 }
 
-enum class WordAssistantMode(val label: String) {
-    SUMMARIZE("Summarize"),
-    KEY_POINTS("Key points"),
-    TIGHTEN("Tighten"),
-    OUTLINE("Outline"),
-}
+private val SENTENCE_END = Regex("(?<=[.!?])\\s+")
 
 data class WordSidecarMeta(
     val headerText: String = "",
@@ -109,7 +104,7 @@ class WordEditorState(
     val file: File,
     private val store: WorkspaceStore,
     private val repository: DocumentRepository,
-    private val scope: CoroutineScope,
+    internal val scope: CoroutineScope,
 ) {
     private val engine = WordEngine()
     private val metaFile: File
@@ -175,9 +170,6 @@ class WordEditorState(
     var findMatchCase by mutableStateOf(false)
     var activeMatchIndex by mutableStateOf(0)
 
-    var assistantMode by mutableStateOf(WordAssistantMode.SUMMARIZE)
-    var assistantOutput by mutableStateOf("")
-    var assistantScopeAll by mutableStateOf(true)
 
     private val undoStack = ArrayDeque<WordSnapshot>()
     private val redoStack = ArrayDeque<WordSnapshot>()
@@ -237,9 +229,7 @@ class WordEditorState(
         get() = document.blocks.count { !isPageBreak(it) && it.text.isNotBlank() }
 
     val sentenceCount: Int
-        get() = LocalAssistant.sentences(
-            document.blocks.filterNot(::isPageBreak).joinToString(" ") { it.text },
-        ).size
+        get() = document.blocks.filterNot(::isPageBreak).sumOf { b -> SENTENCE_END.split(b.text).count { it.trim().length > 1 } }
 
     val characterCountWithSpaces: Int
         get() = document.blocks.filterNot(::isPageBreak).sumOf { it.text.length }
@@ -512,6 +502,38 @@ class WordEditorState(
         }
     }
 
+    /** All pages under each other in one picture, for chats that show pictures but not documents. */
+    fun sharePicture(onShare: (File, String) -> Unit) {
+        scope.launch {
+            try {
+                val pages = withContext(Dispatchers.Default) { WordPrintHelper.pages(document, effectiveHeaderText, effectiveFooterText, showPageNumbers, meta.lineSpacing.multiplier, meta.pageBreakIds, WordPrintHelper.Cache()) }
+                val count = minOf(pages.count, MAX_PICTURE_PAGES)
+                val file = withContext(Dispatchers.Default) {
+                    val k = (if (count <= 6) 1080f else 760f) / pages.width
+                    val tall = (pages.height * k).toInt()
+                    val gap = 12
+                    val bitmap = android.graphics.Bitmap.createBitmap((pages.width * k).toInt(), (tall + gap) * count - gap, android.graphics.Bitmap.Config.RGB_565)
+                    try {
+                        val canvas = android.graphics.Canvas(bitmap)
+                        canvas.drawColor(0xFFDEDDD6.toInt())
+                        val white = android.graphics.Paint().apply { color = -1 }
+                        for (i in 0 until count) {
+                            canvas.save(); canvas.translate(0f, i * (tall + gap).toFloat()); canvas.drawRect(0f, 0f, bitmap.width.toFloat(), tall.toFloat(), white)
+                            canvas.scale(k, k); pages.draw(canvas, i); canvas.restore()
+                        }
+                        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+                        File(dir, "${TextFormats.safeFileName(currentTitle, "Document")}.png").also { f -> f.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
+                    } finally { bitmap.recycle() }
+                }
+                if (pages.count > count) message = "The picture shows the first $count of ${pages.count} pages"
+                onShare(file, "image/png")
+            } catch (e: Throwable) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                message = "The picture could not be made"
+            }
+        }
+    }
+
     fun exportPdfAndShare(onShare: (File, String) -> Unit) {
         scope.launch {
             try {
@@ -740,6 +762,19 @@ class WordEditorState(
     }
 
     fun beginPictureResize() = pushUndoSnapshot()
+
+    /** The text as it is now, for fields that may have been drawn a moment ago. */
+    fun textNow(blockId: String): String? = Snapshot.withoutReadObservation { document.blocks.firstOrNull { it.id == blockId }?.text }
+    fun cellNow(tableId: String, row: Int, column: Int): String? = Snapshot.withoutReadObservation { document.tables.firstOrNull { it.id == tableId }?.rows?.getOrNull(row)?.getOrNull(column)?.text }
+
+    /** Makes the picture, as it is turned, take up this share of the text width. */
+    fun fitPicture(blockId: String, share: Float) {
+        val img = document.blocks.firstOrNull { it.id == blockId }?.let(document::imageFor) ?: return
+        val w = (img.widthEmu ?: 3_810_000L).toFloat(); val h = (img.heightEmu ?: 2_540_000L).toFloat()
+        val box = com.kiteoffice.core.design.Pose(0f, 0f, w, h, img.rotation).bounds
+        val pageShare = (document.pageHeightTwips - document.marginTwips * 2).coerceAtLeast(1440) * 635f / box.height
+        resizePicture(blockId, minOf(share * w / box.width, pageShare * w / textWidthEmu))
+    }
 
     /** Sets the width as a share of the text width; the height follows. */
     fun resizePicture(blockId: String, share: Float) {
@@ -1238,59 +1273,6 @@ class WordEditorState(
         markDirty()
     }
 
-    fun runAssistant(mode: WordAssistantMode = assistantMode) {
-        assistantMode = mode
-        val source = if (assistantScopeAll) {
-            document.blocks.filterNot(::isPageBreak).joinToString("\n\n") { it.text }.trim()
-        } else {
-            selectedBlock?.text?.trim().orEmpty()
-        }
-        if (source.isBlank()) {
-            assistantOutput = "Write some text first."
-            return
-        }
-        assistantOutput = when (mode) {
-            WordAssistantMode.SUMMARIZE -> LocalAssistant.summarize(source, maxSentences = 3)
-            WordAssistantMode.KEY_POINTS -> LocalAssistant.keyPoints(source, max = 5).joinToString("\n") { "• $it" }
-            WordAssistantMode.TIGHTEN -> LocalAssistant.tighten(source)
-            WordAssistantMode.OUTLINE -> LocalAssistant.outline(source, max = 6)
-        }
-    }
-
-    fun insertAssistantOutput() {
-        val text = assistantOutput.trim()
-        if (text.isBlank()) return
-        pushUndoSnapshot()
-        val lines = text.split('\n').filter { it.isNotBlank() }
-        val newBlocks = lines.map { line ->
-            when {
-                line.startsWith("### ") -> WordBlock(style = BlockStyle.HEADING_3, runs = listOf(TextRun(line.removePrefix("### ").trim())))
-                line.startsWith("## ") -> WordBlock(style = BlockStyle.HEADING_2, runs = listOf(TextRun(line.removePrefix("## ").trim())))
-                line.startsWith("# ") -> WordBlock(style = BlockStyle.HEADING_1, runs = listOf(TextRun(line.removePrefix("# ").trim())))
-                line.startsWith("- ") || line.startsWith("• ") -> WordBlock(style = BlockStyle.BULLET, runs = listOf(TextRun(line.drop(2).trim())))
-                else -> WordBlock(style = BlockStyle.BODY, runs = listOf(TextRun(line.trim())))
-            }
-        }
-        val blocks = document.blocks.toMutableList()
-        val insertIdx = selectedBlockId?.let { id -> blocks.indexOfFirst { it.id == id } }?.takeIf { it >= 0 }?.plus(1) ?: blocks.size
-        blocks.addAll(insertIdx, newBlocks)
-        document = document.copy(blocks = blocks)
-        selectedBlockId = newBlocks.lastOrNull()?.id
-        markDirty()
-        message = "Inserted assistant output"
-    }
-
-    fun applyTightenToSelectionOrDocument() {
-        val text = assistantOutput.trim()
-        if (text.isBlank()) return
-        if (!assistantScopeAll && selectedBlock != null && selectedBlock?.tableId == null) {
-            updateBlockText(selectedBlock!!.id, text)
-            message = "Updated selected block"
-        } else {
-            insertAssistantOutput()
-        }
-    }
-
     private fun cellOf(at: WordCell?): WordTableCell? = at?.let { c -> document.tables.firstOrNull { it.id == c.tableId }?.rows?.getOrNull(c.row)?.getOrNull(c.column) }
 
     private fun updateCell(at: WordCell, change: (WordTableCell) -> WordTableCell) {
@@ -1476,6 +1458,7 @@ class WordEditorState(
 
     companion object {
         const val MAX_UNDO = 60
+        private const val MAX_PICTURE_PAGES = 20
         const val PAGE_BREAK_MARKER = "---"
 
         private fun flattenTableSummary(table: WordTable): String =
