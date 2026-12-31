@@ -19,6 +19,8 @@ private val BUILTIN_NUM_FMTS = mapOf(
     0 to "General", 1 to "0", 2 to "0.00", 3 to "#,##0", 4 to "#,##0.00", 9 to "0%", 10 to "0.00%", 11 to "0.00E+00",
     14 to "mm-dd-yy", 15 to "d-mmm-yy", 16 to "d-mmm", 17 to "mmm-yy", 18 to "h:mm AM/PM", 19 to "h:mm:ss AM/PM", 20 to "h:mm", 21 to "h:mm:ss", 22 to "m/d/yy h:mm", 49 to "@",
 )
+/** Marks a list that Kite shows but does not change. */
+internal const val FAR = -1
 private val CELL_REF = Regex("^([A-Za-z]{1,3})(\\d+)$")
 private fun xml(bytes: ByteArray): Document = SafeXml.parse(bytes, "The workbook XML is malformed")
 private fun on(e: Element?): Boolean = e != null && e.attr("val").let { it == null || (it != "0" && !it.equals("false", true) && it != "none") }
@@ -44,7 +46,7 @@ internal class XlsxReader(private val zip: Map<String, ByteArray>) {
         theme = rels.ofType("theme")?.let { zip[it] }?.let(::xml)?.documentElement?.at("themeElements", "clrScheme")?.kids().orEmpty()
             .mapNotNull { c -> c.kids().firstOrNull()?.let { v -> (v.attr("lastClr") ?: v.attr("val"))?.toIntOrNull(16)?.let { c.localName to (it or 0xFF000000.toInt()) } } }.toMap()
         val shared = (rels.ofType("sharedStrings") ?: "xl/sharedStrings.xml").let { zip[it] }?.let(::xml)?.documentElement?.kids("si").orEmpty().map(::plain)
-        val styles = (rels.ofType("styles") ?: "xl/styles.xml").let { zip[it] }?.let(::xml)?.let(::styles).orEmpty()
+        val styles = (rels.ofType("styles") ?: "xl/styles.xml").let { zip[it] }?.let(::xml)?.also { looks = looks(it) }?.let(::styles).orEmpty()
         val sheets = ArrayList<Sheet>()
         for ((i, node) in book.kid("sheets")?.kids("sheet").orEmpty().withIndex()) {
             val name = node.getAttribute("name").ifBlank { "Sheet ${i + 1}" }
@@ -75,6 +77,41 @@ internal class XlsxReader(private val zip: Map<String, ByteArray>) {
     }
 
     private class Font(val bold: Boolean, val italic: Boolean, val underline: Boolean, val strike: Boolean, val size: Float?, val color: Int?)
+
+    private var looks: List<RuleLook> = emptyList()
+
+    /** The looks that colour rules give to cells. */
+    private fun looks(doc: Document): List<RuleLook> = doc.documentElement.kid("dxfs")?.kids("dxf").orEmpty().map { d ->
+        val fill = d.at("fill", "patternFill")?.takeUnless { it.attr("patternType") == "none" }
+        RuleLook(fill?.let { color(it.kid("bgColor")) ?: color(it.kid("fgColor")) }, color(d.at("font", "color")), on(d.at("font", "b")))
+    }
+
+    private fun areas(text: String?): List<CellRange> = text.orEmpty().split(' ').mapNotNull { if (it.isEmpty()) null else CellRange.parse(it) }
+
+    private fun rules(root: Element): List<ColorRule> = root.kids("conditionalFormatting").flatMap { box -> box.kids("cfRule").map { box to it } }.mapIndexedNotNull { i, (box, el) ->
+        val at = areas(box.attr("sqref")).ifEmpty { return@mapIndexedNotNull null }
+        val scale = el.kid("colorScale") ?: el.kid("dataBar")
+        val colors = scale?.kids("color").orEmpty().map { color(it) ?: 0 }
+        fun yes(name: String) = el.attr(name) in setOf("1", "true")
+        ColorRule(
+            at, el.attr("type") ?: return@mapIndexedNotNull null, el.attr("operator"), el.kids("formula").map { FormulaRefs.removeExcelPrefixes(it.textContent.trim()) },
+            look = (el.attr("dxfId")?.toIntOrNull()?.let(looks::getOrNull) ?: RuleLook()).let { if (el.kid("dataBar") != null) it.copy(barColor = colors.firstOrNull() ?: 0) else it },
+            stops = scale?.kids("cfvo").orEmpty().mapIndexed { n, v -> ScaleStop(v.attr("type") ?: "min", v.attr("val"), colors.getOrElse(n) { 0 }) },
+            text = el.attr("text"), rank = el.attr("rank")?.toIntOrNull() ?: 10, percent = yes("percent"), bottom = yes("bottom"),
+            above = el.attr("aboveAverage") !in setOf("0", "false"), orEqual = yes("equalAverage"), stop = yes("stopIfTrue"), priority = el.attr("priority")?.toIntOrNull() ?: (i + 1), origin = i,
+        )
+    }
+
+    private fun lists(root: Element): List<ListRule> {
+        val own = root.kid("dataValidations")?.kids("dataValidation").orEmpty().mapIndexedNotNull { i, el ->
+            if (el.attr("type") != "list") null else ListRule(areas(el.attr("sqref")).ifEmpty { return@mapIndexedNotNull null }, el.kid("formula1")?.textContent?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapIndexedNotNull null, i)
+        }
+        // Lists that take their choices from another sheet may sit in Excel's extension block.
+        val far = root.kid("extLst")?.deep("dataValidation").orEmpty().mapNotNull { el ->
+            if (el.attr("type") != "list") null else ListRule(areas(el.deep("sqref").firstOrNull()?.textContent).ifEmpty { return@mapNotNull null }, el.deep("f").firstOrNull()?.textContent?.trim() ?: return@mapNotNull null, FAR)
+        }
+        return far + own
+    }
 
     private fun styles(doc: Document): List<CellStyle> {
         val root = doc.documentElement
@@ -160,6 +197,7 @@ internal class XlsxReader(private val zip: Map<String, ByteArray>) {
             merges = root.kid("mergeCells")?.kids().orEmpty().mapNotNull { it.attr("ref")?.let(CellRange::parse) },
             hiddenRows = hiddenRows, hiddenCols = hiddenCols,
             objects = root.kid("drawing")?.relId("id")?.let(rels::target)?.let { objects(it, Metrics(root)) }.orEmpty(), part = part,
+            rules = rules(root), lists = lists(root),
         )
     }
 
@@ -304,7 +342,9 @@ internal class XlsxWriter(private val book: Workbook) {
             root.kid("mergeCells")?.let(root::removeChild)
             if (sheet.merges.isNotEmpty()) root.put(doc.el(root, "mergeCells"), SHEET_ORDER).let { box -> box.setAttribute("count", "${sheet.merges.size}"); sheet.merges.forEach { m -> box.appendChild(doc.el(root, "mergeCell").apply { setAttribute("ref", m.text) }) } }
         }
+        val held = if (sheet.rules != old.rules || sheet.lists != old.lists) dropRules(root, sheet, old) else null
         if (sheet.edits.isNotEmpty()) follow(root, sheet, part)
+        held?.let { addRules(doc, root, sheet, old, it) }
         tables(root, sheet, part, index)
         if (sheet.objects != old.objects) drawing(doc, root, sheet, old, part, metrics)
         parts[part] = doc.toBytes()
@@ -449,6 +489,69 @@ internal class XlsxWriter(private val book: Workbook) {
 
     private fun stored(formula: String): String = FormulaRefs.addExcelPrefixes(if (prefixes.isEmpty()) formula else FUNCTION.replace(formula) { m -> prefixes[m.value.uppercase(Locale.ROOT)]?.plus(m.value) ?: m.value })
 
+    private class Held(val rules: List<Element>, val lists: List<Element>)
+
+    /** Takes out the rules that were removed and remembers the others by their place in the file. */
+    private fun dropRules(root: Element, sheet: Sheet, old: Sheet): Held {
+        val rules = root.kids("conditionalFormatting").flatMap { it.kids("cfRule") }
+        val lists = root.kid("dataValidations")?.kids("dataValidation").orEmpty()
+        for (r in old.rules) if (sheet.rules.none { it.origin == r.origin }) rules.getOrNull(r.origin!!)?.let { el ->
+            val id = el.deep("id").firstOrNull()?.textContent?.trim()
+            el.parentNode?.removeChild(el)
+            // Newer data bars keep a second half in the extension block.
+            if (id != null) root.kid("extLst")?.deep("cfRule").orEmpty().filter { it.attr("id") == id }.forEach { twin ->
+                var gone: Element? = twin
+                while (gone != null && gone.localName != "worksheet") { val up = gone.parentNode as? Element; up?.removeChild(gone); gone = up?.takeIf { u -> u.kids().none { it.localName !in setOf("sqref") } } }
+            }
+        }
+        root.kids("conditionalFormatting").filter { it.kids("cfRule").isEmpty() }.forEach(root::removeChild)
+        for (r in old.lists) if (r.origin != FAR && sheet.lists.none { it.origin == r.origin }) lists.getOrNull(r.origin!!)?.let { it.parentNode?.removeChild(it) }
+        return Held(rules, lists)
+    }
+
+    private fun addRules(doc: Document, root: Element, sheet: Sheet, old: Sheet, held: Held) {
+        val known = old.rules.associateBy { it.origin }; val knownLists = old.lists.filter { it.origin != FAR }.associateBy { it.origin }
+        for (r in sheet.rules) {
+            val was = r.origin?.let(known::get)
+            if (was != null) { if (r.formulas != was.formulas) held.rules.getOrNull(r.origin)?.kids("formula")?.forEachIndexed { i, f -> r.formulas.getOrNull(i)?.let { f.textContent = stored(it) } }; continue }
+            val box = root.put(doc.el(root, "conditionalFormatting"), SHEET_ORDER).apply { setAttribute("sqref", r.areas.joinToString(" ") { it.text }) }
+            val el = box.appendChild(doc.el(root, "cfRule")) as Element
+            el.setAttribute("type", r.type); el.setAttribute("priority", "${r.priority}")
+            if (r.look.fill != null || r.look.text != null || r.look.bold) el.setAttribute("dxfId", "${lookId(r.look)}")
+            r.operator?.let { el.setAttribute("operator", it) }; r.text?.let { el.setAttribute("text", clean(it)) }
+            if (r.stop) el.setAttribute("stopIfTrue", "1")
+            if (r.type == "top10") { el.setAttribute("rank", "${r.rank}"); if (r.percent) el.setAttribute("percent", "1"); if (r.bottom) el.setAttribute("bottom", "1") }
+            if (r.type == "aboveAverage") { if (!r.above) el.setAttribute("aboveAverage", "0"); if (r.orEqual) el.setAttribute("equalAverage", "1") }
+            if (r.stops.isNotEmpty()) {
+                val scale = el.appendChild(doc.el(root, r.type)) as Element
+                r.stops.forEach { st -> scale.appendChild(doc.el(root, "cfvo").apply { setAttribute("type", st.type); st.value?.let { setAttribute("val", it) } }) }
+                (if (r.type == "dataBar") listOf(r.look.barColor) else r.stops.map { it.color }).forEach { c -> scale.appendChild(doc.el(root, "color").apply { setAttribute("rgb", "FF${hexRgb(c)}") }) }
+            }
+            r.formulas.forEach { f -> el.appendChild(doc.el(root, "formula").apply { textContent = stored(f) }) }
+        }
+        for (r in sheet.lists) {
+            if (r.origin == FAR) continue
+            val was = r.origin?.let(knownLists::get)
+            if (was != null) { if (r.source != was.source) held.lists.getOrNull(r.origin)?.kid("formula1")?.textContent = r.source; continue }
+            val box = root.kid("dataValidations") ?: root.put(doc.el(root, "dataValidations"), SHEET_ORDER)
+            box.appendChild(doc.el(root, "dataValidation").apply {
+                mapOf("type" to "list", "allowBlank" to "1", "showInputMessage" to "1", "showErrorMessage" to "1", "sqref" to r.areas.joinToString(" ") { it.text }).forEach(::setAttribute)
+                appendChild(doc.el(root, "formula1").apply { textContent = r.source })
+            })
+        }
+        root.kid("dataValidations")?.let { b -> if (b.kids().isEmpty()) root.removeChild(b) else b.setAttribute("count", "${b.kids().size}") }
+    }
+
+    private val lookIds = HashMap<RuleLook, Int>()
+    private fun lookId(look: RuleLook): Int = lookIds.getOrPut(look) {
+        val root = styles.documentElement
+        val box = root.kid("dxfs") ?: root.put(styles.el(root, "dxfs"), STYLE_ORDER)
+        val dxf = box.appendChild(styles.el(root, "dxf")) as Element
+        if (look.bold || look.text != null) (dxf.appendChild(styles.el(root, "font")) as Element).let { f -> if (look.bold) f.appendChild(styles.el(root, "b")); look.text?.let { c -> f.appendChild(styles.el(root, "color").apply { setAttribute("rgb", "FF${hexRgb(c)}") }) } }
+        look.fill?.let { c -> (dxf.appendChild(styles.el(root, "fill")).appendChild(styles.el(root, "patternFill")) as Element).appendChild(styles.el(root, "bgColor").apply { setAttribute("rgb", "FF${hexRgb(c)}") }) }
+        val n = box.kids().size; box.setAttribute("count", "$n"); n - 1
+    }
+
     private fun move(ref: String, edits: List<GridEdit>): String? {
         val out = ref.split(' ').filter { it.isNotEmpty() }.mapNotNull { r -> val range = CellRange.parse(r); if (range == null) r else edits.fold(range as CellRange?) { a, e -> a?.let(e::range) }?.text }
         return out.joinToString(" ").ifEmpty { null }
@@ -457,8 +560,20 @@ internal class XlsxWriter(private val book: Workbook) {
     /** Rules, links, notes and filters keep to their cells when rows and columns were put in or taken out. */
     private fun follow(root: Element, sheet: Sheet, part: String) {
         fun shift(el: Element, attr: String) { val at = el.attr(attr) ?: return; move(at, sheet.edits)?.let { el.setAttribute(attr, it) } ?: el.parentNode?.removeChild(el) }
-        fun formula(el: Element) { el.textContent = sheet.edits.fold(el.textContent) { t, e -> FormulaRefs.adjust(t, true, sheet.name, e) } }
+        // In the extension block the formula sits one element deeper, and that one is found by its own name below.
+        fun formula(el: Element) { if (el.kids().isEmpty()) el.textContent = sheet.edits.fold(el.textContent) { t, e -> FormulaRefs.adjust(t, true, sheet.name, e) } }
         for (el in root.deep("conditionalFormatting") + root.deep("dataValidation")) { shift(el, "sqref"); listOf("formula", "formula1", "formula2").flatMap(el::deep).forEach(::formula) }
+        // Excel's extension block repeats ranges as text: newer data bars, and lists that point at other sheets.
+        root.kid("extLst")?.let { ext ->
+            ext.deep("f").forEach(::formula)
+            for (el in ext.deep("sqref")) {
+                val to = move(el.textContent.trim(), sheet.edits)
+                if (to != null) { el.textContent = to; continue }
+                var gone: Element? = el.parentNode as? Element
+                while (gone != null && gone.localName != "worksheet") { val up = gone.parentNode as? Element; up?.removeChild(gone); gone = up?.takeIf { it.kids().isEmpty() } }
+            }
+            ext.deep("dataValidations").forEach { b -> if (b.hasAttribute("count")) b.setAttribute("count", "${b.kids().size}") }
+        }
         for (name in listOf("hyperlink", "autoFilter", "sortState", "sortCondition", "protectedRange")) root.deep(name).forEach { shift(it, if (it.hasAttribute("sqref")) "sqref" else "ref") }
         for (box in listOf("dataValidations", "hyperlinks")) root.kid(box)?.let { b -> if (b.kids().isEmpty()) root.removeChild(b) else if (b.hasAttribute("count")) b.setAttribute("count", "${b.kids().size}") }
         for (rel in PartRels.of(parts, part).list) {

@@ -53,6 +53,8 @@ data class Sheet(
     /** The part of the opened file this sheet came from. */
     val part: String? = null,
     val edits: List<GridEdit> = emptyList(),
+    val rules: List<ColorRule> = emptyList(),
+    val lists: List<ListRule> = emptyList(),
 ) {
     fun cell(row: Int, col: Int): Cell = cells[CellKey(row, col)] ?: Cell()
     fun withCell(row: Int, col: Int, cell: Cell): Sheet {
@@ -117,7 +119,8 @@ data class Workbook(
         val old = sheets[index].name
         val updated = sheets.mapIndexed { i, sheet ->
             val cells = sheet.cells.mapValues { (_, c) -> if (c.formula?.contains(old, true) == true) c.copy(formula = FormulaRefs.rename(c.formula, old, clean)) else c }
-            sheet.copy(name = if (i == index) clean else sheet.name, cells = cells, objects = sheet.objects.map { o -> o.copy(refs = o.refs.map { it.map { f -> FormulaRefs.rename(f, old, clean) } }) })
+            sheet.copy(name = if (i == index) clean else sheet.name, cells = cells, objects = sheet.objects.map { o -> o.copy(refs = o.refs.map { it.map { f -> FormulaRefs.rename(f, old, clean) } }) },
+                rules = sheet.rules.map { r -> r.copy(formulas = r.formulas.map { FormulaRefs.rename(it, old, clean) }) }, lists = sheet.lists.map { it.copy(source = FormulaRefs.rename(it.source, old, clean)) })
         }
         return copy(sheets = updated, namedRanges = namedRanges.map { it.copy(reference = FormulaRefs.rename(it.reference, old, clean)) })
     }
@@ -438,6 +441,13 @@ class FormulaEvaluator(val workbook: Workbook) {
         visiting.remove(key)
         cache[key] = result
         return result
+    }
+
+    /** The value of a formula that is not in a cell, as if it stood in [at]. */
+    fun evaluate(sheetIndex: Int, at: CellKey, formula: String): EvalValue {
+        val outerCell = visitingCell
+        visitingCell = at
+        return try { eval(FormulaParser(formula.trim().removePrefix("=")).parse(), sheetIndex) } catch (e: StackOverflowError) { EvalValue.Err("#CYCLE!") } catch (e: Exception) { EvalValue.Err("#VALUE!") } finally { visitingCell = outerCell }
     }
 
     private fun resolveSheet(sheetName: String?, currentSheet: Int): Int? {

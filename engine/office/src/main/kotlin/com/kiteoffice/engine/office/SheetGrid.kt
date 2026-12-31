@@ -72,8 +72,10 @@ fun Workbook.edit(sheetIndex: Int, edit: GridEdit): Workbook {
             if (at.row < Limits.MAX_SHEET_ROWS && at.col < Limits.MAX_SHEET_COLUMNS) cells[at] = cell.adjusted()
         }
         val objects = sheet.objects.map { o -> (if (own) move(o) else o).copy(refs = o.refs.map { it.map { f -> FormulaRefs.adjust(f, false, target.name, edit) } }) }
-        if (!own) sheet.copy(cells = cells, objects = objects) else sheet.copy(
-            cells = cells, objects = objects,
+        val rules = with(SheetRules) { sheet.rules.mapNotNull { it.moved(own, target.name, edit) } }
+        val lists = with(SheetRules) { sheet.lists.mapNotNull { it.moved(own, target.name, edit) } }
+        if (!own) sheet.copy(cells = cells, objects = objects, rules = rules, lists = lists) else sheet.copy(
+            cells = cells, objects = objects, rules = rules, lists = lists,
             columnWidths = if (edit.rows) sheet.columnWidths else sheet.columnWidths.shift(),
             rowHeights = if (edit.rows) sheet.rowHeights.shift() else sheet.rowHeights,
             hiddenRows = if (edit.rows) sheet.hiddenRows.mapNotNull(edit::index).toSet() else sheet.hiddenRows,

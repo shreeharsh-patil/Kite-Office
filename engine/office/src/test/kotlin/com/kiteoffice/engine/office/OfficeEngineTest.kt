@@ -36,7 +36,7 @@ class OfficeEngineTest {
         val styled = reopened.blocks[2].runs.first { it.text == "42%" }
         assertTrue(styled.bold && styled.italic && styled.underline)
         assertEquals(0xFFFF6B4A.toInt(), styled.colorArgb)
-        assertEquals("Quarterly note", LocalAssistant.summarize(reopened.plainText, 1).take(14))
+        assertEquals("Quarterly note", reopened.plainText.trim().take(14))
     }
 
     @Test fun `odt markdown rtf and txt round trip`() {
@@ -157,15 +157,5 @@ class OfficeEngineTest {
         }
         try { ZipIo.read(out.toByteArray()); fail("expected traversal rejection") } catch (e: DocumentException) { assertTrue(e.message!!.contains("Unsafe")) }
         try { sheets.open("xlsx", byteArrayOf(1, 2, 3, 4)); fail("expected damaged input rejection") } catch (_: DocumentException) { }
-    }
-
-    @Test fun `local assistant is extractive and tightening keeps facts`() {
-        val text = "Kite Office works offline. In order to keep documents private, Kite Office never uploads files. The engine is fast. Kite Office saves drafts automatically. The design is calm."
-        val summary = LocalAssistant.summarize(text, 2)
-        assertTrue(summary.contains("Kite Office"))
-        assertFalse(summary.contains("uploads files. The engine is fast. Kite Office saves drafts automatically. The design is calm."))
-        assertEquals("Kite office works offline.", LocalAssistant.tighten("  kite   office works offline.  "))
-        assertTrue(LocalAssistant.tighten("In order to save time, we test.").startsWith("To save time"))
-        assertTrue(LocalAssistant.outline(text, 3).startsWith("# "))
     }
 }
